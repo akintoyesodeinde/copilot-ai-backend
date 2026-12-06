@@ -383,9 +383,13 @@ describe('Phase 2 — GitHub Integration, Async Workers, AST Indexing, AI & PR R
     expect(indexRes.status).toBe(202);
     const indexJobId = (await readJson<Envelope<{ jobId: string }>>(indexRes)).data.jobId;
 
-    // Run worker ticks to drain outbox + process sync, index, and webhook PR review jobs
-    await runWorkerTick('test-worker-1');
-    await runWorkerTick('test-worker-1');
+    // Drain outbox and queued jobs sequentially (supports WORKER_CONCURRENCY=1 on t3a.micro)
+    for (let tick = 0; tick < 8; tick++) {
+      const stats = await runWorkerTick('test-worker-1');
+      if (stats.outboxDispatched === 0 && stats.messagesProcessed === 0 && tick >= 1) {
+        break;
+      }
+    }
 
     const jobRes = await jobDetailGet(
       buildRequest(`/api/v1/jobs/${indexJobId}`, { jar: ownerAJar, workspaceId: workspaceAId }),
