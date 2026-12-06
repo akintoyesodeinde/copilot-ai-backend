@@ -14,7 +14,8 @@ RUN npm ci --omit=dev
 FROM base AS prisma-cli
 RUN mkdir -p /opt/prisma-cli
 WORKDIR /opt/prisma-cli
-RUN npm init -y && npm install --no-audit --no-fund --save-exact prisma@7.10.1
+RUN printf '{"name":"prisma-cli","private":true,"overrides":{"effect":"^3.22.5"}}\n' > package.json \
+  && npm install --no-audit --no-fund --save-exact prisma@7.10.1
 
 FROM base AS builder
 COPY --from=deps /app/node_modules ./node_modules
