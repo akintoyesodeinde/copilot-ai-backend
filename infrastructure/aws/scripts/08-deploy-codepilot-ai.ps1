@@ -36,8 +36,8 @@ Write-Host "=== CodePilot AI — Script 08: SSM Application Rollout ===" -Foregr
 
 $instanceId = aws cloudformation describe-stacks @pArgs --stack-name "$StackPrefix-application" --query "Stacks[0].Outputs[?OutputKey=='AppInstanceId'].OutputValue" --output text
 $instanceType = aws ec2 describe-instances @pArgs --instance-ids $instanceId --query "Reservations[0].Instances[0].InstanceType" --output text
-if ($instanceType -ne "t3a.micro") {
-  Write-Error "STOP: Expected EC2 instance type t3a.micro, found '$instanceType'."
+if ($instanceType -notin @("t3.micro", "t3a.micro")) {
+  Write-Error "STOP: Expected approved micro EC2 instance type (t3.micro or t3a.micro), found '$instanceType'."
   exit 1
 }
 Write-Host "[OK] Target EC2 instance verified: $instanceId ($instanceType)" -ForegroundColor Green

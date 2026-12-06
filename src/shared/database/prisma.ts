@@ -8,8 +8,16 @@ declare global {
 
 function buildAdapter(databaseUrl: string, connectionLimit: number): PrismaMariaDb {
   const parsed = new URL(databaseUrl);
-  const sslMode = parsed.searchParams.get('ssl-mode')?.toLowerCase();
-  const useTls = sslMode === 'required' || sslMode === 'verify_ca' || sslMode === 'verify_identity';
+  const sslMode = (
+    parsed.searchParams.get('ssl-mode') ??
+    parsed.searchParams.get('sslmode') ??
+    ''
+  ).toLowerCase();
+  const useTls =
+    sslMode === 'required' ||
+    sslMode === 'require' ||
+    sslMode === 'verify_ca' ||
+    sslMode === 'verify_identity';
 
   return new PrismaMariaDb({
     host: parsed.hostname,

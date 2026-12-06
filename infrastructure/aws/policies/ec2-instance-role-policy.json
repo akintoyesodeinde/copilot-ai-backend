@@ -11,7 +11,12 @@
       "Sid": "DecryptStandardSsmSecureStrings",
       "Effect": "Allow",
       "Action": ["kms:Decrypt"],
-      "Resource": "arn:aws:kms:<AWS_REGION>:<AWS_ACCOUNT_ID>:alias/aws/ssm"
+      "Resource": "arn:aws:kms:<AWS_REGION>:<AWS_ACCOUNT_ID>:key/*",
+      "Condition": {
+        "StringEquals": {
+          "kms:ViaService": "ssm.<AWS_REGION>.amazonaws.com"
+        }
+      }
     },
     {
       "Sid": "ScopedArtifactBucketAccess",

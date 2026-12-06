@@ -76,7 +76,7 @@ jobs:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - name: Verify AWS account ID, region, EC2 t3a.micro, and RDS db.t3.micro 20 GB invariants
+      - name: Verify AWS account ID, region, EC2 micro (t3.micro/t3a.micro), and RDS db.t3.micro 20 GB invariants
         run: |
           ACCOUNT_ID=$(aws sts get-caller-identity --query 'Account' --output text)
           if [ -n "${{ vars.AWS_ACCOUNT_ID }}" ] && [ "$ACCOUNT_ID" != "${{ vars.AWS_ACCOUNT_ID }}" ]; then
@@ -87,8 +87,8 @@ jobs:
           EC2_TYPE=$(aws ec2 describe-instances \
             --instance-ids "${{ vars.SANDBOX_EC2_INSTANCE_ID }}" \
             --query 'Reservations[0].Instances[0].InstanceType' --output text)
-          if [ "$EC2_TYPE" != "t3a.micro" ]; then
-            echo "ERROR: Expected EC2 instance type t3a.micro, found $EC2_TYPE."
+          if [ "$EC2_TYPE" != "t3.micro" ] && [ "$EC2_TYPE" != "t3a.micro" ]; then
+            echo "ERROR: Expected approved micro EC2 instance type (t3.micro or t3a.micro), found $EC2_TYPE."
             exit 1
           fi
 
@@ -98,7 +98,7 @@ jobs:
             --output json)
           echo "Verified RDS metadata: $RDS_JSON"
           echo "$RDS_JSON" | jq -e '.Class == "db.t3.micro" and .Storage == 20 and .Public == false and .Backup >= 1' >/dev/null
-          echo "All AWS account, EC2 t3a.micro, and RDS db.t3.micro 20 GB invariants passed."
+          echo "All AWS account, EC2 $EC2_TYPE, and RDS db.t3.micro 20 GB invariants passed."
 
       - name: Roll out immutable release manifest via AWS SSM Run Command (with lock & auto-rollback)
         run: |

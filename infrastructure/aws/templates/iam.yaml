@@ -187,7 +187,10 @@ Resources:
                 Effect: Allow
                 Action:
                   - kms:Decrypt
-                Resource: !Sub 'arn:aws:kms:${AWS::Region}:${AWS::AccountId}:alias/aws/ssm'
+                Resource: !Sub 'arn:aws:kms:${AWS::Region}:${AWS::AccountId}:key/*'
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub 'ssm.${AWS::Region}.amazonaws.com'
               - Sid: AccessScopedArtifactBucket
                 Effect: Allow
                 Action:

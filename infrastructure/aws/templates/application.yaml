@@ -1,13 +1,20 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
-  CodePilot AI Sandbox — Compute Stack: EC2 Launch Template + Strictly 1 x t3a.micro
-  (Amazon Linux 2023 x86_64, 20 GB Encrypted gp3 EBS, Standard CPU Credits to avoid
-  surplus charges, IMDSv2 Required, Idempotent User Data Bootstrap, Optional Elastic IP).
+  CodePilot AI Sandbox — Compute Stack: EC2 Launch Template + Strictly 1 x t3.micro
+  (user-approved 2 vCPU / 1 GiB RAM substitute for unavailable t3a.micro in eu-north-1;
+  Amazon Linux 2023 x86_64, 20 GB Encrypted gp3 EBS, Standard CPU Credits, IMDSv2 Required).
 
 Parameters:
   StackPrefix:
     Type: String
     Default: codepilot-ai-sandbox
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    AllowedValues:
+      - t3.micro
+      - t3a.micro
+    Description: Approved 2 vCPU / 1 GiB RAM burstable micro instance (t3.micro for eu-north-1, t3a.micro where offered).
   AmiId:
     Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
     Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
@@ -38,10 +45,10 @@ Resources:
   AppLaunchTemplate:
     Type: AWS::EC2::LaunchTemplate
     Properties:
-      LaunchTemplateName: !Sub '${StackPrefix}-t3a-micro-lt'
+      LaunchTemplateName: !Sub '${StackPrefix}-micro-lt'
       LaunchTemplateData:
         ImageId: !Ref AmiId
-        InstanceType: t3a.micro
+        InstanceType: !Ref InstanceType
         CreditSpecification:
           CpuCredits: standard
         IamInstanceProfile:
@@ -105,13 +112,14 @@ Resources:
             dnf -y update
             dnf -y install docker jq git openssl cronie
 
-            # Install Docker Compose v2 plugin if absent
-            mkdir -p /usr/local/lib/docker/cli-plugins
+            # Install Docker Compose v2 plugin if absent (both AL2023 plugin paths)
+            mkdir -p /usr/local/lib/docker/cli-plugins /usr/libexec/docker/cli-plugins
             if [ ! -x /usr/local/lib/docker/cli-plugins/docker-compose ]; then
               curl -fsSL "https://github.com/docker/compose/releases/download/v2.32.4/docker-compose-linux-x86_64" \
                 -o /usr/local/lib/docker/cli-plugins/docker-compose
               chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
             fi
+            ln -sf /usr/local/lib/docker/cli-plugins/docker-compose /usr/libexec/docker/cli-plugins/docker-compose
 
             # Verify SSM Agent availability (no SSH port 22 required)
             systemctl enable --now amazon-ssm-agent || true
@@ -150,8 +158,12 @@ Resources:
 
             # Generate bootstrap self-signed cert only if no TLS cert exists yet
             if [ ! -f "$CODEPILOT_HOME/nginx/certs/fullchain.pem" ]; then
+              CERT_CN="$CODEPILOT_DOMAIN"
+              if [ -z "$CERT_CN" ]; then
+                CERT_CN="codepilot-sandbox.local"
+              fi
               openssl req -x509 -nodes -newkey rsa:2048 -days 30 \
-                -subj "/CN=${AppDomain:-codepilot-sandbox.local}" \
+                -subj "/CN=$CERT_CN" \
                 -keyout "$CODEPILOT_HOME/nginx/certs/privkey.pem" \
                 -out "$CODEPILOT_HOME/nginx/certs/fullchain.pem"
               chmod 0600 "$CODEPILOT_HOME/nginx/certs/privkey.pem"

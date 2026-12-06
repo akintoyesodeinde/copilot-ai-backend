@@ -43,10 +43,11 @@ describe('Phase 4 — AWS Free Trial Sandbox IaC (t3a.micro + db.t3.micro), Scri
     expect(db).not.toContain('MaxAllocatedStorage');
   });
 
-  it('enforces strictly 1 x t3a.micro Launch Template, standard CPU credits, 20 GB encrypted gp3, and IMDSv2 in application.yaml', () => {
+  it('enforces strictly 1 x micro Launch Template (t3.micro/t3a.micro), standard CPU credits, 20 GB encrypted gp3, and IMDSv2 in application.yaml', () => {
     const app = readCfn('application.yaml');
     expect(app).toContain('AWS::EC2::LaunchTemplate');
-    expect(app).toContain('InstanceType: t3a.micro');
+    expect(app).toContain('- t3.micro');
+    expect(app).toContain('- t3a.micro');
     expect(app).not.toContain('t3.small');
     expect(app).not.toContain('t3.medium');
     expect(app).toContain('CpuCredits: standard');

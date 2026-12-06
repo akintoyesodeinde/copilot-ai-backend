@@ -28,7 +28,7 @@ $netSrc = Get-Content (Join-Path $templateDir "network.yaml") -Raw
 $iamSrc = Get-Content (Join-Path $templateDir "iam.yaml") -Raw
 
 $checks = @(
-  @{ Name = "EC2 InstanceType is strictly t3a.micro"; Pass = ($appSrc -match "InstanceType:\s*t3a\.micro") -and ($appSrc -notmatch "t3\.small|t3\.medium") },
+  @{ Name = "EC2 InstanceType is strictly micro (t3.micro / t3a.micro — never t3.small+)"; Pass = ($appSrc -match "AllowedValues:\s*\r?\n\s*-\s*t3\.micro\s*\r?\n\s*-\s*t3a\.micro") -and ($appSrc -notmatch "t3\.small|t3\.medium") },
   @{ Name = "EC2 CPU credit mode is standard (no surplus surprises)"; Pass = ($appSrc -match "CpuCredits:\s*standard") },
   @{ Name = "EC2 root volume is encrypted gp3 20 GB default"; Pass = ($appSrc -match "Encrypted:\s*true") -and ($appSrc -match "Default:\s*20") },
   @{ Name = "EC2 IMDSv2 is required"; Pass = ($appSrc -match "HttpTokens:\s*required") },

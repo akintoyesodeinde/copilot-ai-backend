@@ -11,16 +11,16 @@ Parameters:
     Description: Consistent prefix for exported resource identifiers.
   VpcCidr:
     Type: String
-    Default: 10.42.0.0/16
+    Default: 10.44.0.0/16
   PublicAppSubnetCidr:
     Type: String
-    Default: 10.42.1.0/24
+    Default: 10.44.1.0/24
   PrivateDbSubnetACidr:
     Type: String
-    Default: 10.42.10.0/24
+    Default: 10.44.10.0/24
   PrivateDbSubnetBCidr:
     Type: String
-    Default: 10.42.11.0/24
+    Default: 10.44.11.0/24
 
 Resources:
   SandboxVpc:

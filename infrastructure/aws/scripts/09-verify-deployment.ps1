@@ -23,7 +23,7 @@ $ec2Id = aws cloudformation describe-stacks @pArgs --stack-name "$StackPrefix-ap
 $pubIp = aws cloudformation describe-stacks @pArgs --stack-name "$StackPrefix-application" --query "Stacks[0].Outputs[?OutputKey=='AppPublicIp'].OutputValue" --output text
 $ec2   = aws ec2 describe-instances @pArgs --instance-ids $ec2Id --query "Reservations[0].Instances[0].{State:State.Name,Type:InstanceType,Imds:MetadataOptions.HttpTokens}" --output json | ConvertFrom-Json
 Write-Host "[EC2] $ec2Id | State=$($ec2.State) | Type=$($ec2.Type) | IMDSv2=$($ec2.Imds) | PublicIP=$pubIp"
-if ($ec2.Type -ne "t3a.micro" -or $ec2.Imds -ne "required") { Write-Error "EC2 invariant violation!"; exit 1 }
+if (($ec2.Type -notin @("t3.micro", "t3a.micro")) -or $ec2.Imds -ne "required") { Write-Error "EC2 invariant violation!"; exit 1 }
 
 # 2. Verify RDS sizing, private accessibility, and 20 GB allocation
 $rdsId = aws cloudformation describe-stacks @pArgs --stack-name "$StackPrefix-database" --query "Stacks[0].Outputs[?OutputKey=='RdsInstanceId'].OutputValue" --output text
