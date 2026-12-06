@@ -6,7 +6,7 @@ declare global {
   var __codepilotPrisma: PrismaClient | undefined;
 }
 
-function buildAdapter(databaseUrl: string): PrismaMariaDb {
+function buildAdapter(databaseUrl: string, connectionLimit: number): PrismaMariaDb {
   const parsed = new URL(databaseUrl);
   const sslMode = parsed.searchParams.get('ssl-mode')?.toLowerCase();
   const useTls = sslMode === 'required' || sslMode === 'verify_ca' || sslMode === 'verify_identity';
@@ -17,7 +17,7 @@ function buildAdapter(databaseUrl: string): PrismaMariaDb {
     user: decodeURIComponent(parsed.username),
     password: decodeURIComponent(parsed.password),
     database: parsed.pathname.replace(/^\//, ''),
-    connectionLimit: 10,
+    connectionLimit,
     connectTimeout: 30_000,
     acquireTimeout: 30_000,
     allowPublicKeyRetrieval: !useTls,
@@ -28,7 +28,7 @@ function buildAdapter(databaseUrl: string): PrismaMariaDb {
 export function getPrisma(): PrismaClient {
   if (!globalThis.__codepilotPrisma) {
     const env = getEnv();
-    const adapter = buildAdapter(env.DATABASE_URL);
+    const adapter = buildAdapter(env.DATABASE_URL, env.DB_POOL_LIMIT);
     globalThis.__codepilotPrisma = new PrismaClient({ adapter });
   }
   return globalThis.__codepilotPrisma;

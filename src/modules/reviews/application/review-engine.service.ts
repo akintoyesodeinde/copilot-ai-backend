@@ -5,6 +5,7 @@ import type {
   ReviewFeedbackVote,
   ReviewRiskLevel,
 } from '@/generated/prisma/client';
+import { getEnv } from '@/config/env';
 import { getPrisma } from '@/shared/database/prisma';
 import { ConflictError, ForbiddenError, NotFoundError } from '@/shared/http/problem-details';
 import { paginateDescByCreatedAt, type PaginationParams } from '@/shared/http/pagination';
@@ -454,7 +455,17 @@ export async function executePullRequestReviewJob(params: {
     // State: ANALYZING
     await transitionReviewStatus(params.workspaceId, review.id, 'ANALYZING');
 
-    const diffInputs = changedFiles.map((f) => ({ filePath: f.filePath, patch: f.patch }));
+    const env = getEnv();
+    let accumulatedDiffBytes = 0;
+    const diffInputs: Array<{ filePath: string; patch: string | null }> = [];
+    for (const f of changedFiles) {
+      const patchBytes = Buffer.byteLength(f.patch ?? '', 'utf8');
+      if (accumulatedDiffBytes + patchBytes > env.MAX_PR_DIFF_BYTES && diffInputs.length > 0) {
+        break;
+      }
+      accumulatedDiffBytes += patchBytes;
+      diffInputs.push({ filePath: f.filePath, patch: f.patch });
+    }
     const deterministicFindings = runDeterministicDiffChecks(diffInputs);
 
     const promptSections = [

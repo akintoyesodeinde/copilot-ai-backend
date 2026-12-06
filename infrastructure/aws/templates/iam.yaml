@@ -1,0 +1,263 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  CodePilot AI Sandbox — Least-Privilege IAM Stack: GitHub Actions OIDC Provider
+  (reuses existing provider when ARN is supplied), Separated Deployment & Infra Roles
+  restricted to exact repository + sandbox environment, and EC2 Instance Role/Profile.
+
+Parameters:
+  StackPrefix:
+    Type: String
+    Default: codepilot-ai-sandbox
+  GithubOrg:
+    Type: String
+    Default: akintoyesodeinde
+  BackendRepoName:
+    Type: String
+    Default: copilot-ai-backend
+  FrontendRepoName:
+    Type: String
+    Default: codepilot-ai-frontend
+  GitHubEnvironment:
+    Type: String
+    Default: sandbox
+  ExistingGitHubOidcProviderArn:
+    Type: String
+    Default: ''
+    Description: >-
+      Optional existing arn:aws:iam::<ACCOUNT_ID>:oidc-provider/token.actions.githubusercontent.com.
+      Leave empty to create one cleanly.
+
+Conditions:
+  CreateOidcProvider: !Equals [!Ref ExistingGitHubOidcProviderArn, '']
+
+Resources:
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateOidcProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+      Tags:
+        - Key: Project
+          Value: CodePilotAI
+        - Key: Environment
+          Value: Sandbox
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: CostCenter
+          Value: Portfolio
+
+  GitHubAppDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${StackPrefix}-github-app-deploy-role'
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - CreateOidcProvider
+                - !Ref GitHubOidcProvider
+                - !Ref ExistingGitHubOidcProviderArn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub 'repo:${GithubOrg}/${BackendRepoName}:environment:${GitHubEnvironment}'
+      Policies:
+        - PolicyName: CodePilotSandboxAppDeployment
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ReadOnlyAccountAndInfraVerification
+                Effect: Allow
+                Action:
+                  - sts:GetCallerIdentity
+                  - ec2:DescribeInstances
+                  - ec2:DescribeLaunchTemplates
+                  - rds:DescribeDBInstances
+                Resource: '*'
+              - Sid: SsmRunCommandOnTaggedSandboxInstance
+                Effect: Allow
+                Action:
+                  - ssm:SendCommand
+                Resource:
+                  - !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/*'
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/Project: CodePilotAI
+                    aws:ResourceTag/Environment: Sandbox
+              - Sid: SsmRunCommandDocument
+                Effect: Allow
+                Action:
+                  - ssm:SendCommand
+                Resource:
+                  - !Sub 'arn:aws:ssm:${AWS::Region}::document/AWS-RunShellScript'
+              - Sid: SsmInvocationStatusAndSandboxParams
+                Effect: Allow
+                Action:
+                  - ssm:GetCommandInvocation
+                  - ssm:ListCommandInvocations
+                  - ssm:GetParameter
+                  - ssm:GetParameters
+                  - ssm:GetParametersByPath
+                Resource:
+                  - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:*'
+                  - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/codepilot-ai/sandbox/*'
+      Tags:
+        - Key: Project
+          Value: CodePilotAI
+        - Key: Environment
+          Value: Sandbox
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: CostCenter
+          Value: Portfolio
+
+  GitHubFrontendReadOnlyVerifyRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${StackPrefix}-github-frontend-verify-role'
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - CreateOidcProvider
+                - !Ref GitHubOidcProvider
+                - !Ref ExistingGitHubOidcProviderArn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub 'repo:${GithubOrg}/${FrontendRepoName}:environment:${GitHubEnvironment}'
+      Policies:
+        - PolicyName: CodePilotFrontendReadOnlyVerify
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ReadOnlyCallerAndDeploymentMetadata
+                Effect: Allow
+                Action:
+                  - sts:GetCallerIdentity
+                  - ssm:GetParameter
+                Resource:
+                  - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/codepilot-ai/sandbox/public/*'
+      Tags:
+        - Key: Project
+          Value: CodePilotAI
+        - Key: Environment
+          Value: Sandbox
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: CostCenter
+          Value: Portfolio
+
+  Ec2InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${StackPrefix}-ec2-instance-role'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: CodePilotSandboxEc2RuntimeLeastPrivilege
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ReadSandboxParameters
+                Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                  - ssm:GetParameters
+                  - ssm:GetParametersByPath
+                Resource: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/codepilot-ai/sandbox/*'
+              - Sid: DecryptStandardSsmSecureStrings
+                Effect: Allow
+                Action:
+                  - kms:Decrypt
+                Resource: !Sub 'arn:aws:kms:${AWS::Region}:${AWS::AccountId}:alias/aws/ssm'
+              - Sid: AccessScopedArtifactBucket
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                  - s3:ListBucket
+                Resource:
+                  - Fn::ImportValue: !Sub '${StackPrefix}-ArtifactBucketArn'
+                  - !Sub
+                    - '${BucketArn}/*'
+                    - BucketArn:
+                        Fn::ImportValue: !Sub '${StackPrefix}-ArtifactBucketArn'
+              - Sid: AccessScopedAnalysisQueues
+                Effect: Allow
+                Action:
+                  - sqs:SendMessage
+                  - sqs:ReceiveMessage
+                  - sqs:DeleteMessage
+                  - sqs:ChangeMessageVisibility
+                  - sqs:GetQueueAttributes
+                  - sqs:GetQueueUrl
+                Resource:
+                  - Fn::ImportValue: !Sub '${StackPrefix}-AnalysisQueueArn'
+                  - Fn::ImportValue: !Sub '${StackPrefix}-AnalysisDlqArn'
+              - Sid: WriteScopedCloudWatchLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                  - logs:DescribeLogStreams
+                Resource: !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/codepilot-ai/sandbox/*:*'
+      Tags:
+        - Key: Project
+          Value: CodePilotAI
+        - Key: Environment
+          Value: Sandbox
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: CostCenter
+          Value: Portfolio
+
+  Ec2InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: !Sub '${StackPrefix}-ec2-instance-profile'
+      Roles:
+        - !Ref Ec2InstanceRole
+
+Outputs:
+  GitHubOidcProviderArn:
+    Value: !If
+      - CreateOidcProvider
+      - !Ref GitHubOidcProvider
+      - !Ref ExistingGitHubOidcProviderArn
+    Export:
+      Name: !Sub '${StackPrefix}-GitHubOidcProviderArn'
+  GitHubAppDeployRoleArn:
+    Value: !GetAtt GitHubAppDeployRole.Arn
+    Export:
+      Name: !Sub '${StackPrefix}-GitHubAppDeployRoleArn'
+  GitHubFrontendVerifyRoleArn:
+    Value: !GetAtt GitHubFrontendReadOnlyVerifyRole.Arn
+    Export:
+      Name: !Sub '${StackPrefix}-GitHubFrontendVerifyRoleArn'
+  Ec2InstanceRoleArn:
+    Value: !GetAtt Ec2InstanceRole.Arn
+    Export:
+      Name: !Sub '${StackPrefix}-Ec2InstanceRoleArn'
+  Ec2InstanceProfileName:
+    Value: !Ref Ec2InstanceProfile
+    Export:
+      Name: !Sub '${StackPrefix}-Ec2InstanceProfileName'

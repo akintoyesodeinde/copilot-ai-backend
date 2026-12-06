@@ -1,31 +1,37 @@
-# CodePilot AI — AWS Sandbox Cost Estimation & Budget Guardrails
+# CodePilot AI — AWS Free Trial Sandbox Cost Estimation & Budget Guardrails
 
-## 1. Honest Itemized Monthly Cost Estimate (`us-east-1`, On-Demand, No Free-Tier Assumptions)
+## 1. Transparent Itemized Monthly Cost Estimate (`us-east-1`, 730 hrs/month)
 
-To avoid misleading estimates, the table below uses standard AWS `us-east-1` on-demand list pricing assuming 730 hours/month continuous uptime (no AWS Free Tier credits assumed):
+Do **not** assume any AWS resource is automatically free. The table below distinguishes between **Free Tier / Free Trial credit eligibility** and **full post-credit on-demand list charges** (assuming 24/7 operation for 730 hours/month):
 
-| AWS Service                        | Sizing / Configuration                                                        | Est. Monthly Cost (USD) |
-| ---------------------------------- | ----------------------------------------------------------------------------- | ----------------------- |
-| **Amazon EC2**                     | `1 x t3.small` (2 vCPU, 2 GB RAM), Linux On-Demand (\$0.0208/hr x 730h)       | \$15.18                 |
-| **Amazon EBS**                     | `30 GB gp3` encrypted root volume (\$0.08/GB-mo)                              | \$2.40                  |
-| **Public IPv4 Address**            | `1 x Elastic IP` attached to EC2 (\$0.005/hr x 730h)                          | \$3.65                  |
-| **Amazon RDS MySQL 8.4**           | `1 x db.t3.micro` Single-AZ On-Demand (\$0.017/hr x 730h)                     | \$12.41                 |
-| **RDS Storage**                    | `20 GB gp3` encrypted + automated snapshots within allocation (\$0.115/GB-mo) | \$2.30                  |
-| **Amazon S3 + SQS + CloudWatch**   | Private artifacts (<1 GB), <100k SQS requests, 14-day log retention           | ~\$1.50                 |
-| **NAT Gateway / ALB / Multi-AZ**   | **Intentionally omitted** in sandbox (saves >\$55/month)                      | \$0.00                  |
-| **Estimated Infrastructure Total** | **24/7 Sandbox Monthly Run Rate**                                             | **~\$37.44 / month**    |
+| AWS Service                             | Exact Sandbox Configuration                                                                                        | Free Tier / Free Trial Coverage                                                                                                                                                                        | Est. Post-Credit On-Demand (USD/mo) |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------- |
+| **Amazon EC2**                          | `1 x t3a.micro` (2 vCPU, 1 GiB RAM, `CpuCredits: standard`, \$0.0094/hr)                                           | Covered by AWS Free Trial account credits until depleted/expired (note: standard `t2.micro`/`t3.micro` legacy Free Tier differs from newer AWS Free Plan credit-based accounts — verify via Script 03) | \$6.86                              |
+| **Amazon EBS**                          | `20 GB gp3` encrypted root volume (\$0.08/GB-mo)                                                                   | Covered by credits / 30 GB EBS free allowance where applicable                                                                                                                                         | \$1.60                              |
+| **Public IPv4 Address**                 | `1 x Elastic IP` (or auto-assigned public IPv4, \$0.005/hr)                                                        | **Always billable** (\$0.005/hr since Feb 2024; draws from Free Trial credits if available, else billed directly)                                                                                      | \$3.65                              |
+| **Amazon RDS MySQL 8.4**                | `1 x db.t3.micro` Single-AZ (\$0.017/hr, Multi-AZ disabled)                                                        | Covered by credits / RDS 750h free allowance where applicable                                                                                                                                          | \$12.41                             |
+| **RDS SSD Storage & Backups**           | `20 GB gp3`/`gp2` encrypted, autoscaling disabled, 1-day backup retention (\$0.115/GB-mo; backup free up to 20 GB) | Covered by credits / 20 GB RDS storage free allowance where applicable                                                                                                                                 | \$2.30                              |
+| **Amazon S3 (Private Artifacts)**       | < 1 GB storage, 7d/90d expiry, low request volume                                                                  | Typically within free allowance / credits                                                                                                                                                              | ~\$0.10 – \$0.50                    |
+| **Amazon SQS (Queue + DLQ)**            | Long polling (`20s`), < 100k requests/month                                                                        | Covered under 1M free requests/month                                                                                                                                                                   | \$0.00                              |
+| **CloudWatch Logs & Alarms**            | 5 log groups (7-day retention), 7 standard alarms (<= 10 free alarms)                                              | Within 5 GB log ingestion + 10 free alarms at sandbox volume                                                                                                                                           | \$0.00 – \$1.00                     |
+| **SSM Parameter Store**                 | Standard-tier parameters under `/codepilot-ai/sandbox/*`                                                           | Free (standard tier)                                                                                                                                                                                   | \$0.00                              |
+| **EC2 CPU Surplus Credits**             | Mitigated via `CreditSpecification: CpuCredits: standard`                                                          | Avoids surprise T3a Unlimited surplus credit fees                                                                                                                                                      | \$0.00                              |
+| **Data Transfer Out**                   | Sandbox/portfolio demo traffic (< 100 GB/month)                                                                    | Covered under 100 GB/month always-free internet egress                                                                                                                                                 | \$0.00                              |
+| **NAT Gateway / ALB / EKS / Redis**     | **Intentionally omitted**                                                                                          | N/A (saves > \$55/month)                                                                                                                                                                               | \$0.00                              |
+| **Estimated 24/7 Infrastructure Total** | **Post-credit / post-Free-Trial monthly run rate**                                                                 | **Draws from remaining Free Trial credits first**                                                                                                                                                      | **~\$26.92 – \$28.32 / month**      |
 
-> **AWS Budgets Hard Alert Cap:** CloudFormation Stack `04-budgets.yaml` configures a **\$40.00/month** AWS Budget with email alerts at **50% (\$20)**, **80% (\$32)**, **100% actual (\$40)**, and **100% forecasted (\$40)**.
+> **Important Notice on AWS Budgets (`infrastructure/aws/templates/budget.yaml`):**
+> The sandbox configures low-threshold AWS Budgets email notifications at **\$1** (10% actual), **\$5** (50% actual), **\$10** (100% actual), and **\$10** (100% forecasted). **AWS Budgets is an alerting mechanism only — it is NOT a guaranteed hard spending cap** and will not automatically stop running AWS resources.
 
 ## 2. Application-Level AI Spend Guardrails
 
-In addition to AWS infrastructure budgets, CodePilot AI enforces strict multi-tenant AI spend caps inside MySQL (`usage_limits` + `ai_usage_records`):
+In addition to AWS infrastructure alerts, CodePilot AI enforces hard multi-tenant AI spend caps inside MySQL (`usage_limits` + `ai_usage_records`):
 
-- Default sandbox workspace limit: **\$25.00/month** and **2,000,000 tokens/month**.
-- Requests projected to exceed either limit fail fast with `402 Payment Required` (`AI_BUDGET_EXCEEDED`) before contacting external AI providers.
-- Default sandbox/CI provider is `mock` (\$0.00 external LLM spend) until an owner explicitly enables `openai`, `anthropic`, or `bedrock` in `workspace_settings.allowed_ai_providers_json`.
+- Default sandbox workspace limit: **\$25.00/month** (recommended **\$1.00–\$5.00/month** in personal Free Trial demos) and **2,000,000 tokens/month**.
+- Requests projected to exceed either limit fail fast with `402 Payment Required` (`AI_BUDGET_EXCEEDED`) prior to external LLM API calls.
+- Default sandbox/CI provider is `mock` (**\$0.00** external LLM cost) until explicitly changed by a workspace owner.
 
-## 3. Immediate Cost-Control Actions
+## 3. Immediate Cost-Minimization Controls
 
-- Stop the EC2 instance and RDS instance when not actively demonstrating (reduces monthly run rate below \$8/month for storage + EIP).
-- Run `.\infra\scripts\05-teardown-sandbox.ps1 -ConfirmTeardown` to remove all stacks and halt recurring infrastructure charges completely.
+- **Stop between demos:** Stopping the `t3a.micro` EC2 instance and `db.t3.micro` RDS instance pauses compute charges (note RDS automatically restarts after 7 days; unattached/attached EIP + 40 GB total EBS/RDS storage remain ~\$7.55/month while stopped).
+- **Full zero-spend cleanup:** Run `.\infrastructure\aws\scripts\11-cleanup-aws-sandbox.ps1 -ConfirmCleanup` and delete any retained RDS snapshots / S3 bucket objects to return recurring AWS infrastructure spend to **\$0.00/month**.

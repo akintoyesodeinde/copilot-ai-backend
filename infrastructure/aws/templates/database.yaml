@@ -1,0 +1,111 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  CodePilot AI Sandbox — Private Single-AZ Amazon RDS MySQL 8.4 LTS Instance
+  (Strictly 1 x db.t3.micro, 20 GB Encrypted SSD, Storage Autoscaling Disabled,
+  PubliclyAccessible=false, TLS Enforced via require_secure_transport=ON).
+
+Parameters:
+  StackPrefix:
+    Type: String
+    Default: codepilot-ai-sandbox
+  MySqlEngineVersion:
+    Type: String
+    Default: '8.4'
+    Description: Verified MySQL 8.4 LTS engine version supported with db.t3.micro in target region.
+  StorageType:
+    Type: String
+    Default: gp3
+    AllowedValues:
+      - gp3
+      - gp2
+    Description: Lowest-cost supported General Purpose SSD storage type (20 GB allocated, autoscaling disabled).
+  DbName:
+    Type: String
+    Default: codepilot_ai
+  DbMasterUsername:
+    Type: String
+    Default: codepilot_admin
+  DbMasterPassword:
+    Type: String
+    NoEcho: true
+    MinLength: 16
+    Description: Master password injected interactively at change-set creation (never committed).
+  BackupRetentionDays:
+    Type: Number
+    Default: 1
+    MinValue: 1
+    MaxValue: 7
+    Description: Cost-conscious automated backup retention policy within 20 GB backup allowance.
+
+Resources:
+  RdsParameterGroup:
+    Type: AWS::RDS::DBParameterGroup
+    Properties:
+      DBParameterGroupName: !Sub '${StackPrefix}-mysql84-params'
+      Description: CodePilot AI Sandbox MySQL 8.4 TLS-enforced and db.t3.micro connection-bounded parameters
+      Family: mysql8.4
+      Parameters:
+        require_secure_transport: 'ON'
+        max_connections: '50'
+        slow_query_log: '1'
+        long_query_time: '2'
+      Tags:
+        - Key: Project
+          Value: CodePilotAI
+        - Key: Environment
+          Value: Sandbox
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: CostCenter
+          Value: Portfolio
+
+  RdsDatabase:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      DBInstanceIdentifier: !Sub '${StackPrefix}-mysql'
+      Engine: mysql
+      EngineVersion: !Ref MySqlEngineVersion
+      DBInstanceClass: db.t3.micro
+      AllocatedStorage: 20
+      StorageType: !Ref StorageType
+      StorageEncrypted: true
+      MultiAZ: false
+      PubliclyAccessible: false
+      DBName: !Ref DbName
+      MasterUsername: !Ref DbMasterUsername
+      MasterUserPassword: !Ref DbMasterPassword
+      DBSubnetGroupName:
+        Fn::ImportValue: !Sub '${StackPrefix}-RdsSubnetGroupName'
+      VPCSecurityGroups:
+        - Fn::ImportValue: !Sub '${StackPrefix}-RdsSecurityGroupId'
+      DBParameterGroupName: !Ref RdsParameterGroup
+      BackupRetentionPeriod: !Ref BackupRetentionDays
+      AutoMinorVersionUpgrade: true
+      CopyTagsToSnapshot: true
+      DeletionProtection: false
+      EnablePerformanceInsights: false
+      Tags:
+        - Key: Project
+          Value: CodePilotAI
+        - Key: Environment
+          Value: Sandbox
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: CostCenter
+          Value: Portfolio
+
+Outputs:
+  RdsInstanceId:
+    Value: !Ref RdsDatabase
+    Export:
+      Name: !Sub '${StackPrefix}-RdsInstanceId'
+  RdsEndpointAddress:
+    Value: !GetAtt RdsDatabase.Endpoint.Address
+    Export:
+      Name: !Sub '${StackPrefix}-RdsEndpointAddress'
+  RdsEndpointPort:
+    Value: !GetAtt RdsDatabase.Endpoint.Port
+    Export:
+      Name: !Sub '${StackPrefix}-RdsEndpointPort'

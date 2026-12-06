@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { getEnv } from '@/config/env';
 import { getPrisma } from '@/shared/database/prisma';
 import { ForbiddenError, NotFoundError } from '@/shared/http/problem-details';
 import { sha256Hex } from '@/shared/security/tokens';
@@ -132,13 +133,20 @@ export async function executeRepoIndexJob(
       commitSha,
     );
 
+    const env = getEnv();
     let filesIndexed = 0;
     let symbolsExtracted = 0;
     let chunksCreated = 0;
     let excludedCount = 0;
+    let totalIndexedBytes = 0;
     const artifactManifest: Array<{ filePath: string; language: string; contentHash: string }> = [];
 
     for (const rawFile of rawFiles) {
+      if (filesIndexed >= env.MAX_INDEX_FILES) {
+        excludedCount += 1;
+        continue;
+      }
+
       const guard = evaluateIndexableFile(rawFile.filePath, rawFile.content);
       if (!guard.allowed) {
         excludedCount += 1;
@@ -148,6 +156,11 @@ export async function executeRepoIndexJob(
       const language = detectLanguageFromPath(guard.normalizedPath);
       const contentHash = sha256Hex(rawFile.content);
       const sizeBytes = Buffer.byteLength(rawFile.content, 'utf8');
+      if (totalIndexedBytes + sizeBytes > env.MAX_INDEX_TOTAL_BYTES) {
+        excludedCount += 1;
+        continue;
+      }
+      totalIndexedBytes += sizeBytes;
       const lineCount = rawFile.content.split(/\r?\n/).length;
 
       // Incremental indexing check: skip re-parsing if exact same file hash already indexed for this commit

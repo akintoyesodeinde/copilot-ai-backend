@@ -43,16 +43,22 @@ const envSchema = z.object({
   GITHUB_APP_PRIVATE_KEY: z.string().optional().default(''),
   GITHUB_WEBHOOK_SECRET: z.string().default('dev-only-github-webhook-secret-change-me'),
 
-  // Phase 2: AWS SQS, S3, and Worker Controls
+  // Phase 2: AWS SQS, S3, and Worker Controls (bounded for 1 GiB t3a.micro / db.t3.micro)
+  DB_POOL_LIMIT: z.coerce.number().int().min(1).max(20).optional(),
   AWS_REGION: z.string().default('us-east-1'),
   SQS_ENDPOINT_URL: z.string().optional().default(''),
   SQS_QUEUE_URL: z.string().optional().default(''),
   SQS_DLQ_URL: z.string().optional().default(''),
   S3_ENDPOINT_URL: z.string().optional().default(''),
   S3_ARTIFACTS_BUCKET: z.string().optional().default(''),
-  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(1),
   WORKER_POLL_INTERVAL_MS: z.coerce.number().int().min(200).max(60_000).default(2000),
   WORKER_VISIBILITY_TIMEOUT_SEC: z.coerce.number().int().min(30).max(900).default(120),
+  WORKER_JOB_TIMEOUT_MS: z.coerce.number().int().min(5_000).max(600_000).default(90_000),
+  WORKER_HEARTBEAT_FILE: z.string().min(1).default('/tmp/codepilot-worker-heartbeat'),
+  MAX_INDEX_FILES: z.coerce.number().int().min(1).max(2000).default(250),
+  MAX_INDEX_TOTAL_BYTES: z.coerce.number().int().min(1024).max(52_428_800).default(5_242_880),
+  MAX_PR_DIFF_BYTES: z.coerce.number().int().min(1024).max(5_242_880).default(524_288),
 
   // Phase 2: Provider-Agnostic AI Infrastructure
   AI_DEFAULT_PROVIDER: z.enum(['mock', 'openai', 'anthropic', 'bedrock']).default('mock'),
@@ -65,8 +71,9 @@ const envSchema = z.object({
   AI_MAX_REQUEST_COST_USD: z.coerce.number().min(0.01).max(50).default(1.0),
 });
 
-export type AppEnv = Omit<z.infer<typeof envSchema>, 'COOKIE_SECURE'> & {
+export type AppEnv = Omit<z.infer<typeof envSchema>, 'COOKIE_SECURE' | 'DB_POOL_LIMIT'> & {
   COOKIE_SECURE: boolean;
+  DB_POOL_LIMIT: number;
 };
 
 let cachedEnv: AppEnv | null = null;
@@ -99,6 +106,7 @@ export function getEnv(): AppEnv {
   cachedEnv = {
     ...parsed.data,
     COOKIE_SECURE: parsed.data.COOKIE_SECURE ?? parsed.data.NODE_ENV === 'production',
+    DB_POOL_LIMIT: parsed.data.DB_POOL_LIMIT ?? (parsed.data.NODE_ENV === 'production' ? 5 : 10),
   };
 
   return cachedEnv;

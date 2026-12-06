@@ -1,0 +1,48 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadCodePilotSandboxParameters",
+      "Effect": "Allow",
+      "Action": ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath"],
+      "Resource": "arn:aws:ssm:<AWS_REGION>:<AWS_ACCOUNT_ID>:parameter/codepilot-ai/sandbox/*"
+    },
+    {
+      "Sid": "DecryptStandardSsmSecureStrings",
+      "Effect": "Allow",
+      "Action": ["kms:Decrypt"],
+      "Resource": "arn:aws:kms:<AWS_REGION>:<AWS_ACCOUNT_ID>:alias/aws/ssm"
+    },
+    {
+      "Sid": "ScopedArtifactBucketAccess",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:ListBucket"],
+      "Resource": [
+        "arn:aws:s3:::codepilot-ai-sandbox-artifacts-<AWS_ACCOUNT_ID>-<AWS_REGION>",
+        "arn:aws:s3:::codepilot-ai-sandbox-artifacts-<AWS_ACCOUNT_ID>-<AWS_REGION>/*"
+      ]
+    },
+    {
+      "Sid": "ScopedAnalysisQueueAccess",
+      "Effect": "Allow",
+      "Action": [
+        "sqs:SendMessage",
+        "sqs:ReceiveMessage",
+        "sqs:DeleteMessage",
+        "sqs:ChangeMessageVisibility",
+        "sqs:GetQueueAttributes",
+        "sqs:GetQueueUrl"
+      ],
+      "Resource": [
+        "arn:aws:sqs:<AWS_REGION>:<AWS_ACCOUNT_ID>:codepilot-ai-sandbox-analysis-queue",
+        "arn:aws:sqs:<AWS_REGION>:<AWS_ACCOUNT_ID>:codepilot-ai-sandbox-analysis-dlq"
+      ]
+    },
+    {
+      "Sid": "WriteScopedCloudWatchLogs",
+      "Effect": "Allow",
+      "Action": ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"],
+      "Resource": "arn:aws:logs:<AWS_REGION>:<AWS_ACCOUNT_ID>:log-group:/codepilot-ai/sandbox/*:*"
+    }
+  ]
+}

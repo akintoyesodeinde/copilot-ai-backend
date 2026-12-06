@@ -1,0 +1,49 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "VerifyAccountAndSandboxSizing",
+      "Effect": "Allow",
+      "Action": [
+        "sts:GetCallerIdentity",
+        "ec2:DescribeInstances",
+        "ec2:DescribeLaunchTemplates",
+        "rds:DescribeDBInstances"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "InvokeSsmRunCommandOnTaggedSandboxInstance",
+      "Effect": "Allow",
+      "Action": ["ssm:SendCommand"],
+      "Resource": "arn:aws:ec2:<AWS_REGION>:<AWS_ACCOUNT_ID>:instance/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/Project": "CodePilotAI",
+          "aws:ResourceTag/Environment": "Sandbox"
+        }
+      }
+    },
+    {
+      "Sid": "AllowRunShellScriptDocument",
+      "Effect": "Allow",
+      "Action": ["ssm:SendCommand"],
+      "Resource": "arn:aws:ssm:<AWS_REGION>::document/AWS-RunShellScript"
+    },
+    {
+      "Sid": "ReadCommandStatusAndSandboxParameters",
+      "Effect": "Allow",
+      "Action": [
+        "ssm:GetCommandInvocation",
+        "ssm:ListCommandInvocations",
+        "ssm:GetParameter",
+        "ssm:GetParameters",
+        "ssm:GetParametersByPath"
+      ],
+      "Resource": [
+        "arn:aws:ssm:<AWS_REGION>:<AWS_ACCOUNT_ID>:*",
+        "arn:aws:ssm:<AWS_REGION>:<AWS_ACCOUNT_ID>:parameter/codepilot-ai/sandbox/*"
+      ]
+    }
+  ]
+}

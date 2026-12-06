@@ -111,60 +111,82 @@ export async function processAnalysisJobById(
   heartbeatInterval.unref();
 
   const startMs = Date.now();
+  let jobTimeoutHandle: ReturnType<typeof setTimeout> | null = null;
   try {
     const payload = (job.payloadJson ?? {}) as Record<string, unknown>;
-    let result: Record<string, unknown>;
 
-    const custom = customHandlers.get(job.jobType);
-    if (custom) {
-      result = await custom(payload, {
-        id: job.id,
-        workspaceId: job.workspaceId,
-        repositoryId: job.repositoryId,
-      });
-    } else if (job.jobType === 'REPO_SYNC') {
-      result = await executeRepoSyncJob(job.workspaceId, String(payload.repositoryId));
-    } else if (job.jobType === 'REPO_INDEX') {
-      result = await executeRepoIndexJob(
-        job.workspaceId,
-        String(payload.repositoryId),
-        payload.commitSha ? String(payload.commitSha) : undefined,
-      );
-    } else if (job.jobType === 'PR_REVIEW') {
-      result = await executePullRequestReviewJob({
-        workspaceId: job.workspaceId,
-        repositoryId: String(payload.repositoryId),
-        pullRequestId: String(payload.pullRequestId),
-        headSha: String(payload.headSha),
-        policyVersion: String(payload.policyVersion ?? 'v1'),
-        analysisJobId: job.id,
-      });
-    } else if (job.jobType === 'SECURITY_SCAN') {
-      result = await executeSecurityScanJob({
-        workspaceId: job.workspaceId,
-        repositoryId: String(payload.repositoryId),
-        securityScanId: payload.securityScanId ? String(payload.securityScanId) : undefined,
-        commitSha: payload.commitSha ? String(payload.commitSha) : undefined,
-      });
-    } else if (job.jobType === 'ARCHITECTURE_SCAN') {
-      result = await executeArchitectureScanJob({
-        workspaceId: job.workspaceId,
-        repositoryId: String(payload.repositoryId),
-        architectureScanId: payload.architectureScanId
-          ? String(payload.architectureScanId)
-          : undefined,
-        commitSha: payload.commitSha ? String(payload.commitSha) : undefined,
-        customRules: (payload.customRules as LayerBoundaryRule[] | null | undefined) ?? null,
-      });
-    } else if (job.jobType === 'TEST_GENERATION') {
-      result = await executeTestGenerationJob({
-        workspaceId: job.workspaceId,
-        repositoryId: String(payload.repositoryId),
-        testGenerationJobId: String(payload.testGenerationJobId),
-      });
-    } else {
+    const executeJobWork = async (): Promise<Record<string, unknown>> => {
+      const custom = customHandlers.get(job.jobType);
+      if (custom) {
+        return custom(payload, {
+          id: job.id,
+          workspaceId: job.workspaceId,
+          repositoryId: job.repositoryId,
+        });
+      }
+      if (job.jobType === 'REPO_SYNC') {
+        return executeRepoSyncJob(job.workspaceId, String(payload.repositoryId));
+      }
+      if (job.jobType === 'REPO_INDEX') {
+        return executeRepoIndexJob(
+          job.workspaceId,
+          String(payload.repositoryId),
+          payload.commitSha ? String(payload.commitSha) : undefined,
+        );
+      }
+      if (job.jobType === 'PR_REVIEW') {
+        return executePullRequestReviewJob({
+          workspaceId: job.workspaceId,
+          repositoryId: String(payload.repositoryId),
+          pullRequestId: String(payload.pullRequestId),
+          headSha: String(payload.headSha),
+          policyVersion: String(payload.policyVersion ?? 'v1'),
+          analysisJobId: job.id,
+        });
+      }
+      if (job.jobType === 'SECURITY_SCAN') {
+        return executeSecurityScanJob({
+          workspaceId: job.workspaceId,
+          repositoryId: String(payload.repositoryId),
+          securityScanId: payload.securityScanId ? String(payload.securityScanId) : undefined,
+          commitSha: payload.commitSha ? String(payload.commitSha) : undefined,
+        });
+      }
+      if (job.jobType === 'ARCHITECTURE_SCAN') {
+        return executeArchitectureScanJob({
+          workspaceId: job.workspaceId,
+          repositoryId: String(payload.repositoryId),
+          architectureScanId: payload.architectureScanId
+            ? String(payload.architectureScanId)
+            : undefined,
+          commitSha: payload.commitSha ? String(payload.commitSha) : undefined,
+          customRules: (payload.customRules as LayerBoundaryRule[] | null | undefined) ?? null,
+        });
+      }
+      if (job.jobType === 'TEST_GENERATION') {
+        return executeTestGenerationJob({
+          workspaceId: job.workspaceId,
+          repositoryId: String(payload.repositoryId),
+          testGenerationJobId: String(payload.testGenerationJobId),
+        });
+      }
       throw new Error(`Unsupported job type: ${job.jobType}`);
-    }
+    };
+
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      jobTimeoutHandle = setTimeout(() => {
+        const timeoutErr = Object.assign(
+          new Error(
+            `Analysis job ${job.jobType} exceeded timeout of ${env.WORKER_JOB_TIMEOUT_MS}ms`,
+          ),
+          { code: 'WORKER_JOB_TIMEOUT' },
+        );
+        reject(timeoutErr);
+      }, env.WORKER_JOB_TIMEOUT_MS);
+      jobTimeoutHandle.unref();
+    });
+
+    const result = await Promise.race([executeJobWork(), timeoutPromise]);
 
     const finishedAt = new Date();
     await prisma.$transaction([
@@ -243,6 +265,9 @@ export async function processAnalysisJobById(
 
     return { processed: true, status: nextStatus };
   } finally {
+    if (jobTimeoutHandle) {
+      clearTimeout(jobTimeoutHandle);
+    }
     clearInterval(heartbeatInterval);
   }
 }
@@ -251,7 +276,7 @@ export async function processAnalysisJobById(
  * Executes one complete worker cycle:
  * 1. Recover stale locked jobs
  * 2. Dispatch pending transactional outbox events to SQS
- * 3. Receive and process up to bounded concurrency messages
+ * 3. Receive and process up to bounded concurrency messages (strictly sequential when concurrency=1)
  */
 export async function runWorkerTick(
   workerId = `worker-${os.hostname()}-${process.pid}`,
@@ -264,23 +289,29 @@ export async function runWorkerTick(
   const messages = await queue.receive(env.WORKER_CONCURRENCY, env.WORKER_VISIBILITY_TIMEOUT_SEC);
 
   let messagesProcessed = 0;
-  await Promise.all(
-    messages.map(async (msg) => {
-      const outcome = await processAnalysisJobById(msg.envelope.jobId, workerId);
-      // Acknowledge once handled or already completed/cancelled/dead-lettered
-      if (
-        outcome.status === 'COMPLETED' ||
-        outcome.status === 'CANCELLED' ||
-        outcome.status === 'DEAD_LETTERED' ||
-        outcome.status === 'MISSING'
-      ) {
-        await queue.acknowledge(msg.receiptHandle);
-      }
-      if (outcome.processed) {
-        messagesProcessed += 1;
-      }
-    }),
-  );
+  const handleMessage = async (msg: (typeof messages)[number]) => {
+    const outcome = await processAnalysisJobById(msg.envelope.jobId, workerId);
+    // Acknowledge once handled or already completed/cancelled/dead-lettered
+    if (
+      outcome.status === 'COMPLETED' ||
+      outcome.status === 'CANCELLED' ||
+      outcome.status === 'DEAD_LETTERED' ||
+      outcome.status === 'MISSING'
+    ) {
+      await queue.acknowledge(msg.receiptHandle);
+    }
+    if (outcome.processed) {
+      messagesProcessed += 1;
+    }
+  };
+
+  if (env.WORKER_CONCURRENCY <= 1) {
+    for (const msg of messages) {
+      await handleMessage(msg);
+    }
+  } else {
+    await Promise.all(messages.map(handleMessage));
+  }
 
   return {
     recovered,

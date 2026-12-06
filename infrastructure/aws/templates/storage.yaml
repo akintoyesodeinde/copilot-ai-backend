@@ -1,0 +1,77 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  CodePilot AI Sandbox — Private S3 Artifact Storage Stack (Block Public Access,
+  AES-256 Server-Side Encryption, HTTPS-only Policy, Automatic Temporary Artifact Expiration).
+
+Parameters:
+  StackPrefix:
+    Type: String
+    Default: codepilot-ai-sandbox
+
+Resources:
+  ArtifactBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub '${StackPrefix}-artifacts-${AWS::AccountId}-${AWS::Region}'
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireTemporaryArtifacts
+            Prefix: tmp/
+            Status: Enabled
+            ExpirationInDays: 7
+          - Id: ExpireRepositorySnapshotsAndArtifacts
+            Prefix: workspaces/
+            Status: Enabled
+            ExpirationInDays: 90
+          - Id: AbortIncompleteMultipartUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+      Tags:
+        - Key: Project
+          Value: CodePilotAI
+        - Key: Environment
+          Value: Sandbox
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: CostCenter
+          Value: Portfolio
+
+  ArtifactBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ArtifactBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt ArtifactBucket.Arn
+              - !Sub '${ArtifactBucket.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+Outputs:
+  ArtifactBucketName:
+    Value: !Ref ArtifactBucket
+    Export:
+      Name: !Sub '${StackPrefix}-ArtifactBucketName'
+  ArtifactBucketArn:
+    Value: !GetAtt ArtifactBucket.Arn
+    Export:
+      Name: !Sub '${StackPrefix}-ArtifactBucketArn'

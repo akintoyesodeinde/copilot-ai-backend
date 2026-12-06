@@ -1,0 +1,151 @@
+name: Deploy Sandbox (Authoritative Orchestrator via AWS IAM OIDC + SSM)
+
+on:
+  workflow_dispatch:
+    inputs:
+      backend_image_digest:
+        description: Immutable backend image reference (<ns>/codepilot-ai-backend@sha256:...)
+        required: true
+        type: string
+      worker_image_digest:
+        description: Immutable worker image reference (<ns>/codepilot-ai-worker@sha256:...)
+        required: true
+        type: string
+      frontend_image_digest:
+        description: Immutable frontend image reference (<ns>/codepilot-ai-frontend@sha256:...)
+        required: true
+        type: string
+      frontend_commit_sha:
+        description: Frontend commit SHA to verify passing CI against
+        required: true
+        type: string
+      backend_commit_sha:
+        description: Backend commit SHA to verify passing CI against
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: sandbox-deployment
+  cancel-in-progress: false
+
+jobs:
+  deploy-sandbox:
+    name: Verify CI/Digests, Authenticate via OIDC & Roll Out to EC2 t3a.micro
+    runs-on: ubuntu-latest
+    environment: sandbox
+
+    steps:
+      - name: Checkout authoritative backend repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Validate immutable @sha256 image digests
+        run: |
+          for ref in "${{ inputs.backend_image_digest }}" "${{ inputs.worker_image_digest }}" "${{ inputs.frontend_image_digest }}"; do
+            if [[ ! "$ref" =~ @sha256:[0-9a-f]{64}$ ]]; then
+              echo "ERROR: Image reference must use immutable @sha256 digest: $ref"
+              exit 1
+            fi
+          done
+          echo "All three container references verified as immutable @sha256 digests."
+
+      - name: Verify passing Backend CI & Frontend CI for exact commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BE_SHA="${{ inputs.backend_commit_sha || github.sha }}"
+          FE_SHA="${{ inputs.frontend_commit_sha }}"
+
+          BE_OK=$(gh api "repos/akintoyesodeinde/copilot-ai-backend/actions/workflows/ci.yml/runs?head_sha=${BE_SHA}&status=completed" \
+            --jq '.workflow_runs | map(select(.conclusion == "success")) | length')
+          FE_OK=$(gh api "repos/akintoyesodeinde/codepilot-ai-frontend/actions/workflows/ci.yml/runs?head_sha=${FE_SHA}&status=completed" \
+            --jq '.workflow_runs | map(select(.conclusion == "success")) | length')
+
+          if [ "$BE_OK" -lt 1 ] || [ "$FE_OK" -lt 1 ]; then
+            echo "ERROR: Deployment blocked — passing CI required in BOTH repos (backend=$BE_OK for $BE_SHA, frontend=$FE_OK for $FE_SHA)."
+            exit 1
+          fi
+          echo "Verified passing CI in both standalone repositories."
+
+      - name: Configure AWS credentials via GitHub Actions OIDC (zero static AWS keys)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Verify AWS account ID, region, EC2 t3a.micro, and RDS db.t3.micro 20 GB invariants
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query 'Account' --output text)
+          if [ -n "${{ vars.AWS_ACCOUNT_ID }}" ] && [ "$ACCOUNT_ID" != "${{ vars.AWS_ACCOUNT_ID }}" ]; then
+            echo "ERROR: Authenticated AWS account ($ACCOUNT_ID) does not match expected AWS_ACCOUNT_ID (${{ vars.AWS_ACCOUNT_ID }})."
+            exit 1
+          fi
+
+          EC2_TYPE=$(aws ec2 describe-instances \
+            --instance-ids "${{ vars.SANDBOX_EC2_INSTANCE_ID }}" \
+            --query 'Reservations[0].Instances[0].InstanceType' --output text)
+          if [ "$EC2_TYPE" != "t3a.micro" ]; then
+            echo "ERROR: Expected EC2 instance type t3a.micro, found $EC2_TYPE."
+            exit 1
+          fi
+
+          RDS_JSON=$(aws rds describe-db-instances \
+            --db-instance-identifier "${{ vars.SANDBOX_RDS_INSTANCE_ID }}" \
+            --query 'DBInstances[0].{Class:DBInstanceClass,Storage:AllocatedStorage,Public:PubliclyAccessible,Backup:BackupRetentionPeriod}' \
+            --output json)
+          echo "Verified RDS metadata: $RDS_JSON"
+          echo "$RDS_JSON" | jq -e '.Class == "db.t3.micro" and .Storage == 20 and .Public == false and .Backup >= 1' >/dev/null
+          echo "All AWS account, EC2 t3a.micro, and RDS db.t3.micro 20 GB invariants passed."
+
+      - name: Roll out immutable release manifest via AWS SSM Run Command (with lock & auto-rollback)
+        run: |
+          COMPOSE_B64=$(base64 -w 0 infrastructure/aws/runtime/docker-compose.sandbox.yml)
+          NGINX_B64=$(base64 -w 0 infrastructure/aws/runtime/nginx.conf)
+          DEPLOY_B64=$(base64 -w 0 infrastructure/aws/runtime/deploy-release.sh)
+
+          MANIFEST_JSON=$(jq -nc \
+            --arg be "${{ inputs.backend_image_digest }}" \
+            --arg wk "${{ inputs.worker_image_digest }}" \
+            --arg fe "${{ inputs.frontend_image_digest }}" \
+            --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg beSha "${{ inputs.backend_commit_sha || github.sha }}" \
+            --arg feSha "${{ inputs.frontend_commit_sha }}" \
+            '{deployedAt:$ts, backendCommitSha:$beSha, frontendCommitSha:$feSha, backendImageDigest:$be, workerImageDigest:$wk, frontendImageDigest:$fe}')
+          MANIFEST_B64=$(printf '%s' "$MANIFEST_JSON" | base64 -w 0)
+
+          PARAMS=$(jq -nc \
+            --arg c "$COMPOSE_B64" \
+            --arg n "$NGINX_B64" \
+            --arg d "$DEPLOY_B64" \
+            --arg m "$MANIFEST_B64" \
+            --arg r "${{ vars.AWS_REGION }}" \
+            '{commands:[
+              "set -euo pipefail",
+              "mkdir -p /opt/codepilot-ai/runtime /opt/codepilot-ai/releases",
+              ("echo " + $c + " | base64 -d > /opt/codepilot-ai/runtime/docker-compose.sandbox.yml"),
+              ("echo " + $n + " | base64 -d > /opt/codepilot-ai/runtime/nginx.conf"),
+              ("echo " + $d + " | base64 -d > /opt/codepilot-ai/runtime/deploy-release.sh"),
+              "chmod 0750 /opt/codepilot-ai/runtime/deploy-release.sh",
+              ("echo " + $m + " | base64 -d > /opt/codepilot-ai/releases/candidate.json"),
+              ("AWS_REGION=" + $r + " /opt/codepilot-ai/runtime/deploy-release.sh /opt/codepilot-ai/releases/candidate.json")
+            ]}')
+
+          CMD_ID=$(aws ssm send-command \
+            --document-name "AWS-RunShellScript" \
+            --instance-ids "${{ vars.SANDBOX_EC2_INSTANCE_ID }}" \
+            --comment "CodePilot AI authoritative sandbox rollout" \
+            --parameters "$PARAMS" \
+            --query "Command.CommandId" --output text)
+
+          echo "Dispatched SSM Command: $CMD_ID"
+          aws ssm wait command-executed \
+            --command-id "$CMD_ID" \
+            --instance-id "${{ vars.SANDBOX_EC2_INSTANCE_ID }}"
+
+          aws ssm get-command-invocation \
+            --command-id "$CMD_ID" \
+            --instance-id "${{ vars.SANDBOX_EC2_INSTANCE_ID }}" \
+            --query '{Status:Status,StdOut:StandardOutputContent,StdErr:StandardErrorContent}'

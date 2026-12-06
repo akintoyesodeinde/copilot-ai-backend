@@ -1,0 +1,202 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  CodePilot AI Sandbox — Compute Stack: EC2 Launch Template + Strictly 1 x t3a.micro
+  (Amazon Linux 2023 x86_64, 20 GB Encrypted gp3 EBS, Standard CPU Credits to avoid
+  surplus charges, IMDSv2 Required, Idempotent User Data Bootstrap, Optional Elastic IP).
+
+Parameters:
+  StackPrefix:
+    Type: String
+    Default: codepilot-ai-sandbox
+  AmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+  RootVolumeSizeGb:
+    Type: Number
+    Default: 20
+    MinValue: 20
+    MaxValue: 30
+    Description: Encrypted gp3 root volume size (default 20 GB).
+  AllocateElasticIp:
+    Type: String
+    Default: 'true'
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Description: >-
+      Attach one Elastic IP for stable DNS/TLS/webhooks ($0.005/hr = ~$3.65/mo, identical
+      to an auto-assigned public IPv4 while running; note unattached EIP incurs hourly cost).
+  AppDomain:
+    Type: String
+    Default: ''
+    Description: Optional explicitly provided domain/subdomain for HTTPS TLS.
+
+Conditions:
+  UseElasticIp: !Equals [!Ref AllocateElasticIp, 'true']
+
+Resources:
+  AppLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: !Sub '${StackPrefix}-t3a-micro-lt'
+      LaunchTemplateData:
+        ImageId: !Ref AmiId
+        InstanceType: t3a.micro
+        CreditSpecification:
+          CpuCredits: standard
+        IamInstanceProfile:
+          Name:
+            Fn::ImportValue: !Sub '${StackPrefix}-Ec2InstanceProfileName'
+        MetadataOptions:
+          HttpEndpoint: enabled
+          HttpTokens: required
+          HttpPutResponseHopLimit: 2
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs:
+              VolumeType: gp3
+              VolumeSize: !Ref RootVolumeSizeGb
+              Encrypted: true
+              DeleteOnTermination: true
+        NetworkInterfaces:
+          - DeviceIndex: 0
+            AssociatePublicIpAddress: true
+            SubnetId:
+              Fn::ImportValue: !Sub '${StackPrefix}-PublicAppSubnetId'
+            Groups:
+              - Fn::ImportValue: !Sub '${StackPrefix}-AppHostSecurityGroupId'
+        TagSpecifications:
+          - ResourceType: instance
+            Tags:
+              - Key: Name
+                Value: !Sub '${StackPrefix}-app-host'
+              - Key: Project
+                Value: CodePilotAI
+              - Key: Environment
+                Value: Sandbox
+              - Key: ManagedBy
+                Value: CloudFormation
+              - Key: CostCenter
+                Value: Portfolio
+          - ResourceType: volume
+            Tags:
+              - Key: Name
+                Value: !Sub '${StackPrefix}-app-root-vol'
+              - Key: Project
+                Value: CodePilotAI
+              - Key: Environment
+                Value: Sandbox
+              - Key: ManagedBy
+                Value: CloudFormation
+              - Key: CostCenter
+                Value: Portfolio
+        UserData:
+          Fn::Base64: !Sub |
+            #!/usr/bin/env bash
+            set -euo pipefail
+            exec > >(tee -a /var/log/codepilot-bootstrap.log) 2>&1
+
+            echo "[codepilot-bootstrap] Starting idempotent AL2023 bootstrap for t3a.micro..."
+            export AWS_REGION="${AWS::Region}"
+            export CODEPILOT_SSM_PREFIX="/codepilot-ai/sandbox"
+            export CODEPILOT_DOMAIN="${AppDomain}"
+            export CODEPILOT_HOME="/opt/codepilot-ai"
+
+            dnf -y update
+            dnf -y install docker jq git openssl cronie
+
+            # Install Docker Compose v2 plugin if absent
+            mkdir -p /usr/local/lib/docker/cli-plugins
+            if [ ! -x /usr/local/lib/docker/cli-plugins/docker-compose ]; then
+              curl -fsSL "https://github.com/docker/compose/releases/download/v2.32.4/docker-compose-linux-x86_64" \
+                -o /usr/local/lib/docker/cli-plugins/docker-compose
+              chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+            fi
+
+            # Verify SSM Agent availability (no SSH port 22 required)
+            systemctl enable --now amazon-ssm-agent || true
+            systemctl status amazon-ssm-agent --no-pager || true
+
+            # Configure bounded Docker log rotation (prevents 20 GB EBS exhaustion)
+            mkdir -p /etc/docker
+            cat <<'EOF' > /etc/docker/daemon.json
+            {
+              "log-driver": "json-file",
+              "log-opts": {
+                "max-size": "10m",
+                "max-file": "3"
+              },
+              "live-restore": true
+            }
+            EOF
+            systemctl enable --now docker
+            usermod -aG docker ec2-user || true
+
+            # Bounded 1024 MiB swap file on encrypted gp3 EBS (emergency OOM buffer only)
+            if [ ! -f /swapfile ]; then
+              dd if=/dev/zero of=/swapfile bs=1M count=1024 status=none
+              chmod 0600 /swapfile
+              mkswap /swapfile
+            fi
+            swapon /swapfile || true
+            grep -q '^/swapfile ' /etc/fstab || echo '/swapfile swap swap defaults 0 0' >> /etc/fstab
+            sysctl -w vm.swappiness=10 >/dev/null || true
+            echo 'vm.swappiness=10' > /etc/sysctl.d/99-codepilot-swap.conf
+
+            # Create secured deployment directories (never store secrets in user data)
+            mkdir -p "$CODEPILOT_HOME"/{releases,runtime,nginx/certs,logs,tmp}
+            chmod 0750 "$CODEPILOT_HOME"
+            chmod 0700 "$CODEPILOT_HOME/releases"
+
+            # Generate bootstrap self-signed cert only if no TLS cert exists yet
+            if [ ! -f "$CODEPILOT_HOME/nginx/certs/fullchain.pem" ]; then
+              openssl req -x509 -nodes -newkey rsa:2048 -days 30 \
+                -subj "/CN=${AppDomain:-codepilot-sandbox.local}" \
+                -keyout "$CODEPILOT_HOME/nginx/certs/privkey.pem" \
+                -out "$CODEPILOT_HOME/nginx/certs/fullchain.pem"
+              chmod 0600 "$CODEPILOT_HOME/nginx/certs/privkey.pem"
+            fi
+
+            echo "[codepilot-bootstrap] Host bootstrap completed cleanly."
+
+  AppInstance:
+    Type: AWS::EC2::Instance
+    Properties:
+      LaunchTemplate:
+        LaunchTemplateId: !Ref AppLaunchTemplate
+        Version: !GetAtt AppLaunchTemplate.LatestVersionNumber
+
+  AppElasticIp:
+    Type: AWS::EC2::EIP
+    Condition: UseElasticIp
+    Properties:
+      Domain: vpc
+      InstanceId: !Ref AppInstance
+      Tags:
+        - Key: Name
+          Value: !Sub '${StackPrefix}-app-eip'
+        - Key: Project
+          Value: CodePilotAI
+        - Key: Environment
+          Value: Sandbox
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: CostCenter
+          Value: Portfolio
+
+Outputs:
+  LaunchTemplateId:
+    Value: !Ref AppLaunchTemplate
+    Export:
+      Name: !Sub '${StackPrefix}-LaunchTemplateId'
+  AppInstanceId:
+    Value: !Ref AppInstance
+    Export:
+      Name: !Sub '${StackPrefix}-AppInstanceId'
+  AppPublicIp:
+    Value: !If
+      - UseElasticIp
+      - !Ref AppElasticIp
+      - !GetAtt AppInstance.PublicIp
+    Export:
+      Name: !Sub '${StackPrefix}-AppPublicIp'

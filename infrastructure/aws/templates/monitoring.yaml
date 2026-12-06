@@ -1,0 +1,208 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  CodePilot AI Sandbox — Cost-Conscious CloudWatch Log Groups (7-day retention)
+  and Essential Free-Tier-Bounded CloudWatch Alarms (7 alarms total <= 10 free alarms).
+
+Parameters:
+  StackPrefix:
+    Type: String
+    Default: codepilot-ai-sandbox
+  AlertEmailAddress:
+    Type: String
+    Default: ''
+    Description: Optional email address to subscribe to sandbox operational alarms.
+
+Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmailAddress, '']]
+
+Resources:
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub '${StackPrefix}-alerts'
+      Tags:
+        - Key: Project
+          Value: CodePilotAI
+        - Key: Environment
+          Value: Sandbox
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: CostCenter
+          Value: Portfolio
+
+  AlertEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref AlertTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmailAddress
+
+  NginxLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /codepilot-ai/sandbox/nginx
+      RetentionInDays: 7
+
+  FrontendLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /codepilot-ai/sandbox/frontend
+      RetentionInDays: 7
+
+  BackendLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /codepilot-ai/sandbox/backend
+      RetentionInDays: 7
+
+  WorkerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /codepilot-ai/sandbox/worker
+      RetentionInDays: 7
+
+  DeployLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /codepilot-ai/sandbox/deploy
+      RetentionInDays: 7
+
+  Ec2HighCpuAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${StackPrefix}-ec2-high-cpu'
+      AlarmDescription: EC2 t3a.micro CPU utilization exceeded 85% for 10 minutes
+      Namespace: AWS/EC2
+      MetricName: CPUUtilization
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 85
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: InstanceId
+          Value:
+            Fn::ImportValue: !Sub '${StackPrefix}-AppInstanceId'
+      AlarmActions:
+        - !Ref AlertTopic
+
+  Ec2LowCpuCreditsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${StackPrefix}-ec2-low-cpu-credits'
+      AlarmDescription: EC2 t3a.micro CPUCreditBalance dropped below 20 (standard mode throttling risk)
+      Namespace: AWS/EC2
+      MetricName: CPUCreditBalance
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 20
+      ComparisonOperator: LessThanThreshold
+      Dimensions:
+        - Name: InstanceId
+          Value:
+            Fn::ImportValue: !Sub '${StackPrefix}-AppInstanceId'
+      AlarmActions:
+        - !Ref AlertTopic
+
+  Ec2StatusCheckAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${StackPrefix}-ec2-status-check'
+      AlarmDescription: EC2 t3a.micro status check failed
+      Namespace: AWS/EC2
+      MetricName: StatusCheckFailed
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      Dimensions:
+        - Name: InstanceId
+          Value:
+            Fn::ImportValue: !Sub '${StackPrefix}-AppInstanceId'
+      AlarmActions:
+        - !Ref AlertTopic
+
+  RdsHighCpuAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${StackPrefix}-rds-high-cpu'
+      AlarmDescription: RDS db.t3.micro CPU utilization exceeded 80%
+      Namespace: AWS/RDS
+      MetricName: CPUUtilization
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: DBInstanceIdentifier
+          Value:
+            Fn::ImportValue: !Sub '${StackPrefix}-RdsInstanceId'
+      AlarmActions:
+        - !Ref AlertTopic
+
+  RdsHighConnectionsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${StackPrefix}-rds-high-connections'
+      AlarmDescription: RDS db.t3.micro database connections exceeded 40 (near max_connections=50)
+      Namespace: AWS/RDS
+      MetricName: DatabaseConnections
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 40
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: DBInstanceIdentifier
+          Value:
+            Fn::ImportValue: !Sub '${StackPrefix}-RdsInstanceId'
+      AlarmActions:
+        - !Ref AlertTopic
+
+  SqsDlqNonEmptyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${StackPrefix}-sqs-dlq-nonempty'
+      AlarmDescription: One or more failed analysis jobs entered the SQS Dead-Letter Queue
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      Dimensions:
+        - Name: QueueName
+          Value:
+            Fn::ImportValue: !Sub '${StackPrefix}-AnalysisDlqName'
+      AlarmActions:
+        - !Ref AlertTopic
+
+  SqsBacklogAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${StackPrefix}-sqs-backlog'
+      AlarmDescription: Primary SQS analysis queue backlog reached 25 messages
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 25
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      Dimensions:
+        - Name: QueueName
+          Value:
+            Fn::ImportValue: !Sub '${StackPrefix}-AnalysisQueueName'
+      AlarmActions:
+        - !Ref AlertTopic
+
+Outputs:
+  AlertTopicArn:
+    Value: !Ref AlertTopic
+    Export:
+      Name: !Sub '${StackPrefix}-AlertTopicArn'

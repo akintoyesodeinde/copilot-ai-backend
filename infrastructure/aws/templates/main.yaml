@@ -1,0 +1,152 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  CodePilot AI Sandbox — Master Orchestration Template (Nested Stack Entry Point).
+  Can be deployed as one nested change set when templates are staged at TemplateBaseUrl,
+  OR each modular template under infrastructure/aws/templates/ can be deployed individually
+  in dependency order via scripts/06-create-infrastructure-changeset.ps1 (zero bootstrap bucket required).
+
+Parameters:
+  TemplateBaseUrl:
+    Type: String
+    Description: HTTPS S3 base URL where templates/*.yaml are uploaded for nested-stack mode.
+  StackPrefix:
+    Type: String
+    Default: codepilot-ai-sandbox
+  GithubOrg:
+    Type: String
+    Default: akintoyesodeinde
+  BackendRepoName:
+    Type: String
+    Default: copilot-ai-backend
+  FrontendRepoName:
+    Type: String
+    Default: codepilot-ai-frontend
+  GitHubEnvironment:
+    Type: String
+    Default: sandbox
+  ExistingGitHubOidcProviderArn:
+    Type: String
+    Default: ''
+  MySqlEngineVersion:
+    Type: String
+    Default: '8.4'
+  StorageType:
+    Type: String
+    Default: gp3
+    AllowedValues:
+      - gp3
+      - gp2
+  DbMasterPassword:
+    Type: String
+    NoEcho: true
+    MinLength: 16
+  AllocateElasticIp:
+    Type: String
+    Default: 'true'
+    AllowedValues:
+      - 'true'
+      - 'false'
+  AppDomain:
+    Type: String
+    Default: ''
+  AlertEmailAddress:
+    Type: String
+  MonthlyBudgetLimitUsd:
+    Type: Number
+    Default: 10
+
+Resources:
+  NetworkStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: !Sub '${TemplateBaseUrl}/network.yaml'
+      Parameters:
+        StackPrefix: !Ref StackPrefix
+
+  StorageStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: !Sub '${TemplateBaseUrl}/storage.yaml'
+      Parameters:
+        StackPrefix: !Ref StackPrefix
+
+  MessagingStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: !Sub '${TemplateBaseUrl}/messaging.yaml'
+      Parameters:
+        StackPrefix: !Ref StackPrefix
+
+  IamStack:
+    Type: AWS::CloudFormation::Stack
+    DependsOn:
+      - StorageStack
+      - MessagingStack
+    Properties:
+      TemplateURL: !Sub '${TemplateBaseUrl}/iam.yaml'
+      Parameters:
+        StackPrefix: !Ref StackPrefix
+        GithubOrg: !Ref GithubOrg
+        BackendRepoName: !Ref BackendRepoName
+        FrontendRepoName: !Ref FrontendRepoName
+        GitHubEnvironment: !Ref GitHubEnvironment
+        ExistingGitHubOidcProviderArn: !Ref ExistingGitHubOidcProviderArn
+
+  DatabaseStack:
+    Type: AWS::CloudFormation::Stack
+    DependsOn:
+      - NetworkStack
+    Properties:
+      TemplateURL: !Sub '${TemplateBaseUrl}/database.yaml'
+      Parameters:
+        StackPrefix: !Ref StackPrefix
+        MySqlEngineVersion: !Ref MySqlEngineVersion
+        StorageType: !Ref StorageType
+        DbMasterPassword: !Ref DbMasterPassword
+
+  ApplicationStack:
+    Type: AWS::CloudFormation::Stack
+    DependsOn:
+      - NetworkStack
+      - IamStack
+    Properties:
+      TemplateURL: !Sub '${TemplateBaseUrl}/application.yaml'
+      Parameters:
+        StackPrefix: !Ref StackPrefix
+        AllocateElasticIp: !Ref AllocateElasticIp
+        AppDomain: !Ref AppDomain
+
+  MonitoringStack:
+    Type: AWS::CloudFormation::Stack
+    DependsOn:
+      - MessagingStack
+      - DatabaseStack
+      - ApplicationStack
+    Properties:
+      TemplateURL: !Sub '${TemplateBaseUrl}/monitoring.yaml'
+      Parameters:
+        StackPrefix: !Ref StackPrefix
+        AlertEmailAddress: !Ref AlertEmailAddress
+
+  BudgetStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: !Sub '${TemplateBaseUrl}/budget.yaml'
+      Parameters:
+        StackPrefix: !Ref StackPrefix
+        MonthlyBudgetLimitUsd: !Ref MonthlyBudgetLimitUsd
+        AlertEmailAddress: !Ref AlertEmailAddress
+
+Outputs:
+  AppInstanceId:
+    Value: !GetAtt ApplicationStack.Outputs.AppInstanceId
+  AppPublicIp:
+    Value: !GetAtt ApplicationStack.Outputs.AppPublicIp
+  RdsEndpointAddress:
+    Value: !GetAtt DatabaseStack.Outputs.RdsEndpointAddress
+  GitHubAppDeployRoleArn:
+    Value: !GetAtt IamStack.Outputs.GitHubAppDeployRoleArn
+  ArtifactBucketName:
+    Value: !GetAtt StorageStack.Outputs.ArtifactBucketName
+  AnalysisQueueUrl:
+    Value: !GetAtt MessagingStack.Outputs.AnalysisQueueUrl

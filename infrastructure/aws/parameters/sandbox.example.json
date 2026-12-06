@@ -1,0 +1,17 @@
+[
+  { "ParameterKey": "StackPrefix", "ParameterValue": "codepilot-ai-sandbox" },
+  { "ParameterKey": "GithubOrg", "ParameterValue": "akintoyesodeinde" },
+  { "ParameterKey": "BackendRepoName", "ParameterValue": "copilot-ai-backend" },
+  { "ParameterKey": "FrontendRepoName", "ParameterValue": "codepilot-ai-frontend" },
+  { "ParameterKey": "GitHubEnvironment", "ParameterValue": "sandbox" },
+  { "ParameterKey": "ExistingGitHubOidcProviderArn", "ParameterValue": "" },
+  { "ParameterKey": "MySqlEngineVersion", "ParameterValue": "8.4" },
+  { "ParameterKey": "StorageType", "ParameterValue": "gp3" },
+  { "ParameterKey": "AllocateElasticIp", "ParameterValue": "true" },
+  { "ParameterKey": "AppDomain", "ParameterValue": "" },
+  { "ParameterKey": "MonthlyBudgetLimitUsd", "ParameterValue": "10" },
+  {
+    "ParameterKey": "AlertEmailAddress",
+    "ParameterValue": "replace-with-your-alert-email@example.com"
+  }
+]

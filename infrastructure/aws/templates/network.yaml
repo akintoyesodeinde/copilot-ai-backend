@@ -1,0 +1,283 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  CodePilot AI Sandbox — Cost-Optimized Network Stack (1 VPC, 1 Public App Subnet,
+  2 Private DB Subnets across 2 AZs, IGW, App SG [80/443 only, zero SSH 22],
+  Private RDS SG [3306 from App SG only], zero NAT Gateway / ALB).
+
+Parameters:
+  StackPrefix:
+    Type: String
+    Default: codepilot-ai-sandbox
+    Description: Consistent prefix for exported resource identifiers.
+  VpcCidr:
+    Type: String
+    Default: 10.42.0.0/16
+  PublicAppSubnetCidr:
+    Type: String
+    Default: 10.42.1.0/24
+  PrivateDbSubnetACidr:
+    Type: String
+    Default: 10.42.10.0/24
+  PrivateDbSubnetBCidr:
+    Type: String
+    Default: 10.42.11.0/24
+
+Resources:
+  SandboxVpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref VpcCidr
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${StackPrefix}-vpc'
+        - Key: Project
+          Value: CodePilotAI
+        - Key: Environment
+          Value: Sandbox
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: CostCenter
+          Value: Portfolio
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: !Sub '${StackPrefix}-igw'
+        - Key: Project
+          Value: CodePilotAI
+        - Key: Environment
+          Value: Sandbox
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: CostCenter
+          Value: Portfolio
+
+  InternetGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref SandboxVpc
+      InternetGatewayId: !Ref InternetGateway
+
+  PublicAppSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref SandboxVpc
+      CidrBlock: !Ref PublicAppSubnetCidr
+      AvailabilityZone: !Select [0, !GetAZs '']
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${StackPrefix}-public-app-a'
+        - Key: Project
+          Value: CodePilotAI
+        - Key: Environment
+          Value: Sandbox
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: CostCenter
+          Value: Portfolio
+
+  PrivateDbSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref SandboxVpc
+      CidrBlock: !Ref PrivateDbSubnetACidr
+      AvailabilityZone: !Select [0, !GetAZs '']
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub '${StackPrefix}-private-db-a'
+        - Key: Project
+          Value: CodePilotAI
+        - Key: Environment
+          Value: Sandbox
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: CostCenter
+          Value: Portfolio
+
+  PrivateDbSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref SandboxVpc
+      CidrBlock: !Ref PrivateDbSubnetBCidr
+      AvailabilityZone: !Select [1, !GetAZs '']
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub '${StackPrefix}-private-db-b'
+        - Key: Project
+          Value: CodePilotAI
+        - Key: Environment
+          Value: Sandbox
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: CostCenter
+          Value: Portfolio
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref SandboxVpc
+      Tags:
+        - Key: Name
+          Value: !Sub '${StackPrefix}-public-rt'
+        - Key: Project
+          Value: CodePilotAI
+        - Key: Environment
+          Value: Sandbox
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: CostCenter
+          Value: Portfolio
+
+  PublicDefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicAppSubnetRouteAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicAppSubnet
+      RouteTableId: !Ref PublicRouteTable
+
+  PrivateDbRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref SandboxVpc
+      Tags:
+        - Key: Name
+          Value: !Sub '${StackPrefix}-private-db-rt'
+        - Key: Project
+          Value: CodePilotAI
+        - Key: Environment
+          Value: Sandbox
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: CostCenter
+          Value: Portfolio
+
+  PrivateDbSubnetARouteAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateDbSubnetA
+      RouteTableId: !Ref PrivateDbRouteTable
+
+  PrivateDbSubnetBRouteAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateDbSubnetB
+      RouteTableId: !Ref PrivateDbRouteTable
+
+  AppHostSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: !Sub '${StackPrefix}-app-sg'
+      GroupDescription: Allow HTTP (redirect/ACME) and HTTPS only; zero public SSH port 22 (use SSM Session Manager)
+      VpcId: !Ref SandboxVpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+          Description: HTTP redirect to HTTPS and ACME certificate validation
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+          Description: HTTPS application traffic via Nginx reverse proxy
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+          Description: Outbound HTTPS to AWS APIs, Docker Hub, GitHub, AI providers, and RDS inside VPC
+      Tags:
+        - Key: Name
+          Value: !Sub '${StackPrefix}-app-sg'
+        - Key: Project
+          Value: CodePilotAI
+        - Key: Environment
+          Value: Sandbox
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: CostCenter
+          Value: Portfolio
+
+  RdsSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: !Sub '${StackPrefix}-rds-sg'
+      GroupDescription: Allow MySQL TCP 3306 strictly from AppHostSecurityGroup only
+      VpcId: !Ref SandboxVpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 3306
+          ToPort: 3306
+          SourceSecurityGroupId: !Ref AppHostSecurityGroup
+          Description: Private MySQL 8.4 access exclusively from CodePilot AI EC2 host
+      Tags:
+        - Key: Name
+          Value: !Sub '${StackPrefix}-rds-sg'
+        - Key: Project
+          Value: CodePilotAI
+        - Key: Environment
+          Value: Sandbox
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: CostCenter
+          Value: Portfolio
+
+  RdsSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupName: !Sub '${StackPrefix}-db-subnet-group'
+      DBSubnetGroupDescription: Private RDS MySQL subnets spanning two Availability Zones
+      SubnetIds:
+        - !Ref PrivateDbSubnetA
+        - !Ref PrivateDbSubnetB
+      Tags:
+        - Key: Project
+          Value: CodePilotAI
+        - Key: Environment
+          Value: Sandbox
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: CostCenter
+          Value: Portfolio
+
+Outputs:
+  VpcId:
+    Value: !Ref SandboxVpc
+    Export:
+      Name: !Sub '${StackPrefix}-VpcId'
+  PublicAppSubnetId:
+    Value: !Ref PublicAppSubnet
+    Export:
+      Name: !Sub '${StackPrefix}-PublicAppSubnetId'
+  PrivateDbSubnetAId:
+    Value: !Ref PrivateDbSubnetA
+    Export:
+      Name: !Sub '${StackPrefix}-PrivateDbSubnetAId'
+  PrivateDbSubnetBId:
+    Value: !Ref PrivateDbSubnetB
+    Export:
+      Name: !Sub '${StackPrefix}-PrivateDbSubnetBId'
+  AppHostSecurityGroupId:
+    Value: !Ref AppHostSecurityGroup
+    Export:
+      Name: !Sub '${StackPrefix}-AppHostSecurityGroupId'
+  RdsSecurityGroupId:
+    Value: !Ref RdsSecurityGroup
+    Export:
+      Name: !Sub '${StackPrefix}-RdsSecurityGroupId'
+  RdsSubnetGroupName:
+    Value: !Ref RdsSubnetGroup
+    Export:
+      Name: !Sub '${StackPrefix}-RdsSubnetGroupName'

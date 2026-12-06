@@ -1,0 +1,131 @@
+# CodePilot AI — AWS Sandbox Production Docker Compose (t3a.micro — 1 GiB RAM Bounded)
+# Uses immutable @sha256 image digests injected from /opt/codepilot-ai/releases/current.json.
+# NO local MySQL container: connects strictly to private Amazon RDS MySQL 8.4 (db.t3.micro).
+
+services:
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: codepilot-nginx
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - /opt/codepilot-ai/runtime/nginx.conf:/etc/nginx/nginx.conf:ro
+      - /opt/codepilot-ai/nginx/certs:/etc/nginx/certs:ro
+    depends_on:
+      frontend:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    mem_limit: 64m
+    cpus: 0.25
+    networks:
+      - app_net
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+
+  backend:
+    image: ${BACKEND_IMAGE_DIGEST:?BACKEND_IMAGE_DIGEST must be an immutable digest reference}
+    container_name: codepilot-backend
+    restart: unless-stopped
+    env_file:
+      - /opt/codepilot-ai/runtime/backend.env
+    environment:
+      NODE_ENV: production
+      PORT: '4000'
+      HOSTNAME: 0.0.0.0
+      NODE_OPTIONS: '--max-old-space-size=256'
+      DB_POOL_LIMIT: '5'
+      MAX_REQUEST_BODY_BYTES: '1048576'
+    mem_limit: 320m
+    cpus: 0.75
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:4000/api/v1/health/live']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 25s
+    networks:
+      - app_net
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+
+  worker:
+    image: ${WORKER_IMAGE_DIGEST:?WORKER_IMAGE_DIGEST must be an immutable digest reference}
+    container_name: codepilot-worker
+    restart: unless-stopped
+    env_file:
+      - /opt/codepilot-ai/runtime/backend.env
+    environment:
+      NODE_ENV: production
+      NODE_OPTIONS: '--max-old-space-size=192'
+      DB_POOL_LIMIT: '3'
+      WORKER_CONCURRENCY: '1'
+      WORKER_POLL_INTERVAL_MS: '3000'
+      WORKER_JOB_TIMEOUT_MS: '90000'
+      MAX_INDEX_FILES: '250'
+      MAX_INDEX_TOTAL_BYTES: '5242880'
+      MAX_PR_DIFF_BYTES: '524288'
+    mem_limit: 256m
+    cpus: 0.50
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "const fs=require('node:fs');const p=process.env.WORKER_HEARTBEAT_FILE||'/tmp/codepilot-worker-heartbeat';if(Date.now()-fs.statSync(p).mtimeMs>90000)process.exit(1);",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 25s
+    networks:
+      - app_net
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+
+  frontend:
+    image: ${FRONTEND_IMAGE_DIGEST:?FRONTEND_IMAGE_DIGEST must be an immutable digest reference}
+    container_name: codepilot-frontend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: '3000'
+      HOSTNAME: 0.0.0.0
+      NODE_OPTIONS: '--max-old-space-size=192'
+      BACKEND_API_URL: http://backend:4000
+      NEXT_PUBLIC_API_BASE_URL: ''
+      NEXT_PUBLIC_APP_NAME: CodePilot AI
+    depends_on:
+      backend:
+        condition: service_healthy
+    mem_limit: 256m
+    cpus: 0.50
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:3000/']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 25s
+    networks:
+      - app_net
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+
+networks:
+  app_net:
+    driver: bridge

@@ -1,0 +1,73 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  CodePilot AI Sandbox — Amazon SQS Primary Analysis Queue and Dead-Letter Queue
+  (Long Polling, Visibility Timeout Management, Bounded Retries maxReceiveCount=3).
+
+Parameters:
+  StackPrefix:
+    Type: String
+    Default: codepilot-ai-sandbox
+
+Resources:
+  AnalysisDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${StackPrefix}-analysis-dlq'
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+      Tags:
+        - Key: Project
+          Value: CodePilotAI
+        - Key: Environment
+          Value: Sandbox
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: CostCenter
+          Value: Portfolio
+
+  AnalysisQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${StackPrefix}-analysis-queue'
+      VisibilityTimeout: 120
+      ReceiveMessageWaitTimeSeconds: 20
+      MessageRetentionPeriod: 345600
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt AnalysisDeadLetterQueue.Arn
+        maxReceiveCount: 3
+      Tags:
+        - Key: Project
+          Value: CodePilotAI
+        - Key: Environment
+          Value: Sandbox
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: CostCenter
+          Value: Portfolio
+
+Outputs:
+  AnalysisQueueUrl:
+    Value: !Ref AnalysisQueue
+    Export:
+      Name: !Sub '${StackPrefix}-AnalysisQueueUrl'
+  AnalysisQueueArn:
+    Value: !GetAtt AnalysisQueue.Arn
+    Export:
+      Name: !Sub '${StackPrefix}-AnalysisQueueArn'
+  AnalysisQueueName:
+    Value: !GetAtt AnalysisQueue.QueueName
+    Export:
+      Name: !Sub '${StackPrefix}-AnalysisQueueName'
+  AnalysisDlqUrl:
+    Value: !Ref AnalysisDeadLetterQueue
+    Export:
+      Name: !Sub '${StackPrefix}-AnalysisDlqUrl'
+  AnalysisDlqArn:
+    Value: !GetAtt AnalysisDeadLetterQueue.Arn
+    Export:
+      Name: !Sub '${StackPrefix}-AnalysisDlqArn'
+  AnalysisDlqName:
+    Value: !GetAtt AnalysisDeadLetterQueue.QueueName
+    Export:
+      Name: !Sub '${StackPrefix}-AnalysisDlqName'

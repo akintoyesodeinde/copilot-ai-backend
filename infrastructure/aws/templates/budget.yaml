@@ -1,27 +1,30 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
-  CodePilot AI — Stack 04: Monthly AWS Sandbox Cost Budget ($40/month USD cap)
-  with 50%, 80%, and 100% Actual & Forecasted Cost Alerts.
+  CodePilot AI Sandbox — Low-Threshold AWS Budgets Alerting ($1, $5, $10 actual
+  and $10 forecasted). NOTE: AWS Budgets sends cost alerts only and is NOT a
+  guaranteed hard spending cap; stop or clean up resources manually to halt spend.
 
 Parameters:
-  EnvironmentName:
+  StackPrefix:
     Type: String
-    Default: sandbox
+    Default: codepilot-ai-sandbox
   MonthlyBudgetLimitUsd:
     Type: Number
-    Default: 40
-    MinValue: 5
-    MaxValue: 100
+    Default: 10
+    MinValue: 1
+    MaxValue: 50
+    Description: Reference monthly alert ceiling in USD (default $10 -> alerts at $1, $5, and $10).
   AlertEmailAddress:
     Type: String
-    Description: Email address to receive AWS Budgets 50%, 80%, and 100% spend alerts
+    AllowedPattern: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+    Description: Email address receiving $1, $5, and $10 actual + forecasted AWS Budget alerts.
 
 Resources:
-  MonthlySandboxBudget:
+  SandboxLowThresholdBudget:
     Type: AWS::Budgets::Budget
     Properties:
       Budget:
-        BudgetName: !Sub codepilot-ai-${EnvironmentName}-monthly-budget
+        BudgetName: !Sub '${StackPrefix}-monthly-cost-alerts'
         BudgetType: COST
         TimeUnit: MONTHLY
         BudgetLimit:
@@ -31,7 +34,7 @@ Resources:
         - Notification:
             NotificationType: ACTUAL
             ComparisonOperator: GREATER_THAN
-            Threshold: 50
+            Threshold: 10
             ThresholdType: PERCENTAGE
           Subscribers:
             - SubscriptionType: EMAIL
@@ -39,7 +42,7 @@ Resources:
         - Notification:
             NotificationType: ACTUAL
             ComparisonOperator: GREATER_THAN
-            Threshold: 80
+            Threshold: 50
             ThresholdType: PERCENTAGE
           Subscribers:
             - SubscriptionType: EMAIL
@@ -63,4 +66,6 @@ Resources:
 
 Outputs:
   BudgetName:
-    Value: !Sub codepilot-ai-${EnvironmentName}-monthly-budget
+    Value: !Sub '${StackPrefix}-monthly-cost-alerts'
+  AlertThresholdsNote:
+    Value: !Sub 'Alerts configured at 10% ($1), 50% ($5), 100% actual ($${MonthlyBudgetLimitUsd}), and 100% forecasted ($${MonthlyBudgetLimitUsd}). Alerting only — not a hard spending cap.'

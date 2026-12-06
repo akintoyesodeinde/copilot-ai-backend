@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "next dev --port 4000",
     "build": "prisma generate && next build",
+    "build:worker": "esbuild src/worker/index.ts --bundle --platform=node --target=node24 --format=esm --packages=external --alias:@=./src --alias:next/server=next/server.js --outfile=dist/worker.mjs",
     "start": "next start --port 4000",
     "worker": "tsx src/worker/index.ts",
     "lint": "eslint .",

@@ -6,24 +6,55 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 make g+
 COPY package.json package-lock.json ./
 RUN npm ci
 
+FROM base AS prod-deps
+RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+
+FROM base AS prisma-cli
+RUN mkdir -p /opt/prisma-cli
+WORKDIR /opt/prisma-cli
+RUN npm init -y && npm install --no-audit --no-fund --save-exact prisma@7.10.1
+
 FROM base AS builder
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN npx prisma generate
+RUN npx prisma generate && npm run build:worker
 
 FROM base AS runner
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system --gid 1001 nodejs && useradd --system --uid 1001 --gid nodejs worker
 
 ENV NODE_ENV=production
+ENV NODE_OPTIONS="--max-old-space-size=192"
+ENV WORKER_CONCURRENCY=1
+ENV DB_POOL_LIMIT=3
+ENV WORKER_HEARTBEAT_FILE=/tmp/codepilot-worker-heartbeat
 
-COPY --from=builder --chown=worker:nodejs /app/node_modules ./node_modules
+LABEL org.opencontainers.image.title="codepilot-ai-worker" \
+      org.opencontainers.image.description="CodePilot AI Independent Node.js Background Analysis Worker" \
+      org.opencontainers.image.source="https://github.com/akintoyesodeinde/copilot-ai-backend"
+
+COPY --from=prod-deps --chown=worker:nodejs /app/node_modules ./node_modules
 COPY --from=builder --chown=worker:nodejs /app/package.json ./package.json
-COPY --from=builder --chown=worker:nodejs /app/prisma.config.ts ./prisma.config.ts
-COPY --from=builder --chown=worker:nodejs /app/tsconfig.json ./tsconfig.json
+COPY --from=builder --chown=worker:nodejs /app/dist/worker.mjs ./dist/worker.mjs
 COPY --from=builder --chown=worker:nodejs /app/prisma ./prisma
-COPY --from=builder --chown=worker:nodejs /app/src ./src
+
+COPY --from=prisma-cli --chown=worker:nodejs /opt/prisma-cli/package.json /opt/prisma-cli/package.json
+COPY --from=prisma-cli --chown=worker:nodejs /opt/prisma-cli/node_modules /opt/prisma-cli/node_modules
+COPY --from=builder --chown=worker:nodejs /app/prisma /opt/prisma-cli/prisma
+RUN printf '%s\n' \
+  "import { defineConfig } from 'prisma/config';" \
+  "export default defineConfig({" \
+  "  schema: 'prisma/schema.prisma'," \
+  "  migrations: { path: 'prisma/migrations' }," \
+  "  datasource: { url: process.env.DATABASE_URL ?? '' }," \
+  "});" > /opt/prisma-cli/prisma.config.mjs \
+  && chown worker:nodejs /opt/prisma-cli/prisma.config.mjs
 
 USER worker
 
-CMD ["./node_modules/.bin/tsx", "src/worker/index.ts"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "const fs=require('node:fs');const p=process.env.WORKER_HEARTBEAT_FILE||'/tmp/codepilot-worker-heartbeat';const age=Date.now()-fs.statSync(p).mtimeMs;if(age>90000)process.exit(1);" || exit 1
+
+CMD ["node", "dist/worker.mjs"]
