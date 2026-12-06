@@ -45,7 +45,7 @@ export interface AuthSessionResult {
   tokens: IssuedSessionTokens;
 }
 
-// Pre-computed dummy Argon2id-format hash used only to avoid short-circuiting unknown emails
+// Pre-computed dummy scrypt hash used only to avoid short-circuiting unknown emails
 let dummyHashPromise: Promise<string> | null = null;
 function getDummyPasswordHash(): Promise<string> {
   if (!dummyHashPromise) {

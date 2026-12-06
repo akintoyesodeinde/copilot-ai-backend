@@ -5,7 +5,7 @@ CodePilot AI enforces tenant isolation at two layers:
 1. **Application authorization (`src/modules/authorization/application/authz.service.ts`)**: Every workspace-scoped request validates an active `workspace_members` row for `(workspaceId, userId)` and checks the role's granted permissions. Denied requests record an `authorization.*_denied` audit event.
 2. **Relational integrity (`prisma/migrations/*`)**: Tenant-owned child tables (`repositories`, `repository_branches`, `repository_commits`) enforce composite foreign keys including `workspace_id`, preventing cross-tenant references at the MySQL InnoDB layer.
 
-## Role Matrix (Phase 1)
+## Role Matrix
 
 | Capability / Permission                                          | Platform Administrator              | Workspace Owner | Developer | Viewer  |
 | ---------------------------------------------------------------- | ----------------------------------- | --------------- | --------- | ------- |
@@ -16,7 +16,7 @@ CodePilot AI enforces tenant isolation at two layers:
 | `member:invite` (create workspace invitations)                   | Denied unless explicit member       | Allowed         | Denied    | Denied  |
 | `member:update` (change member roles/status)                     | Denied unless explicit member       | Allowed         | Denied    | Denied  |
 | `repository:read` (list/inspect repositories, branches, commits) | **Explicitly Denied** unless member | Allowed         | Allowed   | Allowed |
-| `repository:write` (sync, index, trigger reviews — Phase 2+)     | **Explicitly Denied** unless member | Allowed         | Allowed   | Denied  |
+| `repository:write` (sync, index, trigger reviews)                | **Explicitly Denied** unless member | Allowed         | Allowed   | Denied  |
 | `analytics:read` (workspace engineering metrics)                 | Denied unless explicit member       | Allowed         | Allowed   | Allowed |
 | `notification:read` (own workspace notifications)                | Denied unless explicit member       | Allowed         | Allowed   | Allowed |
 | `audit:read` (workspace security & operational audit logs)       | Denied unless explicit member       | Allowed         | Denied    | Denied  |

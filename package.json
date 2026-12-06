@@ -40,7 +40,6 @@
     "@prisma/adapter-mariadb": "7.10.1",
     "@prisma/client": "7.10.1",
     "@vscode/tree-sitter-wasm": "^0.3.1",
-    "argon2": "^0.45.2",
     "mariadb": "^3.5.4",
     "next": "16.4.6",
     "pino": "^10.4.0",
@@ -67,7 +66,6 @@
     "effect": "^3.22.5"
   },
   "allowScripts": {
-    "argon2@0.45.2": true,
     "prisma@7.10.1": true,
     "@prisma/engines@7.10.1": true,
     "esbuild@0.28.2": true,

@@ -104,7 +104,7 @@ export function getOpenApiSpec(): OpenApi31Document {
       title: 'CodePilot AI — Intelligent Code Review Platform API',
       version: '1.0.0',
       description:
-        'Standalone headless REST API backend for CodePilot AI. Implements multi-tenant workspace management, Argon2id session authentication with refresh token rotation, workspace RBAC, cursor pagination, and RFC 9457 Problem Details error contracts.',
+        'Standalone headless REST API backend for CodePilot AI. Implements multi-tenant workspace management, scrypt password hashing with rotated session tokens, workspace RBAC, cursor pagination, and RFC 9457 Problem Details error contracts.',
     },
     servers: [
       {

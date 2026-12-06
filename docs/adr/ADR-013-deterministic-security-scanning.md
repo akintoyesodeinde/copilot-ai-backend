@@ -2,7 +2,6 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-25
-- **Phase:** Phase 3
 
 ## Decision
 

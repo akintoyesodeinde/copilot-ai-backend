@@ -2,7 +2,6 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-24
-- **Phase:** Phase 1
 
 ## Context
 

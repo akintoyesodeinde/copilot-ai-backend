@@ -1,8 +1,7 @@
-# ADR-005: Session Authentication, Argon2id, Refresh Rotation, and CSRF Protection
+# ADR-005: Session Authentication, scrypt Password Hashing, Refresh Rotation, and CSRF Protection
 
 - **Status:** Accepted
 - **Date:** 2026-11-24
-- **Phase:** Phase 1
 
 ## Context
 
@@ -10,7 +9,7 @@ Browser sessions for the standalone frontend and backend must mitigate credentia
 
 ## Decision
 
-- Hash passwords with Argon2id (64 MiB memory cost, time cost 3).
+- Hash passwords with Node.js `crypto.scrypt` (`N=16384`, `r=8`, `p=1`, 16-byte CSPRNG salt, 64-byte derived key, constant-time comparison via `crypto.timingSafeEqual`).
 - Store only SHA-256 hashes of opaque session tokens, refresh tokens, and CSRF tokens in MySQL (`sessions`, `refresh_tokens`).
 - Issue `HttpOnly`, `SameSite=Lax` (`Secure` in production) cookies for `cp_session` and `cp_refresh`, plus a double-submit `cp_csrf` token validated via `X-CSRF-Token` alongside strict `Origin`/`Referer` allowlisting on state-changing requests.
 - Rotate refresh tokens on every refresh and revoke the entire token family and session if reuse of a rotated/revoked token is detected.

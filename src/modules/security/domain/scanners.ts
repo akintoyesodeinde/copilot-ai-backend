@@ -141,7 +141,7 @@ const SEMGREP_RULES: PatternRule[] = [
     description:
       'Using MD5/SHA1 for security hashes or `Math.random()` for tokens/IDs produces predictable values vulnerable to collision or guessing.',
     remediation:
-      'Use `crypto.randomBytes()` for tokens and SHA-256/Argon2id for cryptographic hashing.',
+      'Use `crypto.randomBytes()` for tokens and SHA-256 or `crypto.scrypt` for cryptographic hashing.',
     regex: /(?:createHash\s*\(\s*['"](?:md5|sha1)['"]\)|Math\.random\s*\(\s*\))/,
   },
   {

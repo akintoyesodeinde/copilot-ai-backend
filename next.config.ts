@@ -4,7 +4,6 @@ const nextConfig: NextConfig = {
   output: 'standalone',
   poweredByHeader: false,
   serverExternalPackages: [
-    'argon2',
     'pino',
     'pino-pretty',
     'mariadb',

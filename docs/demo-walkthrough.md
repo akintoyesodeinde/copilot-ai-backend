@@ -2,7 +2,7 @@
 
 This walkthrough demonstrates every verified capability of **CodePilot AI — Intelligent Code Review Platform** end-to-end.
 
-1. **Landing Page & Theme Toggle:** Open `/` (`http://localhost:3000` or deployed sandbox URL); verify all 6 capability badges (`Live — Phase 1/2/3`) and toggle dark/light theme cleanly.
+1. **Landing Page & Theme Toggle:** Open `/` (`http://localhost:3000` or deployed sandbox URL); verify the six capability cards and toggle dark/light theme cleanly.
 2. **Account Registration & Session Cookies:** Navigate to `/register`, create a new account (or sign in at `/login` with seeded Owner `owner@acme-synthetic.dev` / `CodePilot!Dev2026`); verify `cp_session` & `cp_refresh` HttpOnly cookies and `cp_csrf` token.
 3. **Multi-Tenant Workspace Switching:** Open the top-left workspace switcher in `DashboardShell`; verify active `X-Workspace-Id` scoping and role label (`Workspace Owner`).
 4. **Engineering Overview Dashboard:** Inspect `/dashboard` — verify real MySQL KPIs (repositories, open PRs, completed reviews, members), language distribution chart, and workspace monthly AI spend bar.

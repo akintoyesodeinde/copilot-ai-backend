@@ -1,3 +1,3 @@
-# Software Architecture Analysis Module (Scheduled for Phase 3)
+# Software Architecture Analysis Module
 
-Reserved modular monolith boundary for deterministic module dependency graphs, circular dependency detection, layer boundary validation, and coupling/hotspot metrics.
+Modular monolith boundary for deterministic module dependency graphs, circular dependency detection, layer boundary validation, and coupling/hotspot metrics.

@@ -129,7 +129,7 @@ async function seed() {
       create: {
         name: 'Acme Cloud Engineering',
         slug: 'acme-cloud-engineering',
-        description: 'Synthetic development workspace for CodePilot AI Phase 1 verification',
+        description: 'Sample development workspace for CodePilot AI local verification',
         planTier: 'SANDBOX',
         createdByUserId: owner.id,
       },
@@ -333,7 +333,7 @@ async function seed() {
       }
     }
 
-    // 5. Seed versioned AI prompt registry & synthetic open pull request for Phase 2 workflows
+    // 5. Seed versioned AI prompt registry and sample open pull request for review workflows
     await prisma.promptVersion.upsert({
       where: {
         promptKey_version: {
@@ -446,7 +446,7 @@ async function seed() {
             type: 'workspace.ready',
             severity: 'INFO',
             title: 'Synthetic Development Workspace Initialized',
-            body: 'Acme Cloud Engineering is seeded with 3 synthetic repositories for Phase 1 dashboard verification.',
+            body: 'Acme Cloud Engineering is seeded with 3 sample repositories for local dashboard verification.',
             linkPath: '/repositories',
           },
           {
@@ -484,7 +484,7 @@ async function seed() {
       });
     }
 
-    console.log('Seed completed cleanly for CodePilot AI Phases 1 & 2.');
+    console.log('Seed completed cleanly for CodePilot AI.');
   } finally {
     await prisma.$disconnect();
   }

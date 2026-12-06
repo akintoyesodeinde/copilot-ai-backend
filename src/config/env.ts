@@ -36,14 +36,14 @@ const envSchema = z.object({
   OTEL_SERVICE_NAME: z.string().min(1).default('codepilot-ai-backend'),
   OTEL_EXPORTER_OTLP_ENDPOINT: z.string().optional().default(''),
 
-  // Phase 2: GitHub App Integration
+  // GitHub App Integration
   GITHUB_MODE: z.enum(['live', 'fixture']).default('fixture'),
   GITHUB_APP_ID: z.string().optional().default(''),
   GITHUB_APP_SLUG: z.string().optional().default('codepilot-ai-sandbox'),
   GITHUB_APP_PRIVATE_KEY: z.string().optional().default(''),
   GITHUB_WEBHOOK_SECRET: z.string().default('dev-only-github-webhook-secret-change-me'),
 
-  // Phase 2: AWS SQS, S3, and Worker Controls (bounded for 1 GiB t3a.micro / db.t3.micro)
+  // AWS SQS, S3, and Worker Controls (bounded for 1 GiB EC2 / db.t3.micro)
   DB_POOL_LIMIT: z.coerce.number().int().min(1).max(20).optional(),
   AWS_REGION: z.string().default('us-east-1'),
   SQS_ENDPOINT_URL: z.string().optional().default(''),
@@ -60,7 +60,7 @@ const envSchema = z.object({
   MAX_INDEX_TOTAL_BYTES: z.coerce.number().int().min(1024).max(52_428_800).default(5_242_880),
   MAX_PR_DIFF_BYTES: z.coerce.number().int().min(1024).max(5_242_880).default(524_288),
 
-  // Phase 2: Provider-Agnostic AI Infrastructure
+  // Provider-Agnostic AI Infrastructure
   AI_DEFAULT_PROVIDER: z.enum(['mock', 'openai', 'anthropic', 'bedrock']).default('mock'),
   OPENAI_API_KEY: z.string().optional().default(''),
   OPENAI_MODEL: z.string().default('gpt-4.1-mini'),

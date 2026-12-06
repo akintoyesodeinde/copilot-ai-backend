@@ -10,7 +10,7 @@ function readCfn(filename: string): string {
   return fs.readFileSync(path.join(CFN_DIR, filename), 'utf8');
 }
 
-describe('Phase 4 — AWS Free Trial Sandbox IaC (t3a.micro + db.t3.micro), Scripts & OIDC Security Guards', () => {
+describe('AWS Sandbox IaC, Scripts & OIDC Security Guards', () => {
   it('enforces zero public SSH, zero NAT/ALB, mandatory tags, and private RDS isolation in network.yaml', () => {
     const net = readCfn('network.yaml');
     expect(net).toContain("AWSTemplateFormatVersion: '2010-09-09'");

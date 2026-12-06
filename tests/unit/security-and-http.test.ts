@@ -29,9 +29,9 @@ describe('Security primitives', () => {
     clearRateLimitsForTesting();
   });
 
-  it('hashes and verifies passwords using Argon2id', async () => {
+  it('hashes and verifies passwords using scrypt', async () => {
     const hash = await hashPassword('StrongP@ssword2026!');
-    expect(hash.startsWith('$argon2id$')).toBe(true);
+    expect(hash.startsWith('$scrypt$')).toBe(true);
     expect(await verifyPassword(hash, 'StrongP@ssword2026!')).toBe(true);
     expect(await verifyPassword(hash, 'WrongP@ssword2026!')).toBe(false);
   });
@@ -181,7 +181,7 @@ describe('RBAC domain rules and OpenAPI 3.1 contract', () => {
     expect(getPermissionsForRole(ROLE_KEYS.WORKSPACE_OWNER).length).toBeGreaterThan(5);
   });
 
-  it('documents all 19 mandatory Phase 1 API paths in OpenAPI 3.1', () => {
+  it('documents core API paths in OpenAPI 3.1', () => {
     const spec = getOpenApiSpec();
     expect(spec.openapi).toBe('3.1.0');
     const paths = Object.keys(spec.paths ?? {});
