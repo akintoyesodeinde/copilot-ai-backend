@@ -141,11 +141,25 @@ jobs:
             --query "Command.CommandId" --output text)
 
           echo "Dispatched SSM Command: $CMD_ID"
-          aws ssm wait command-executed \
-            --command-id "$CMD_ID" \
-            --instance-id "${{ vars.SANDBOX_EC2_INSTANCE_ID }}"
+          STATUS="Pending"
+          for i in $(seq 1 100); do
+            STATUS=$(aws ssm get-command-invocation \
+              --command-id "$CMD_ID" \
+              --instance-id "${{ vars.SANDBOX_EC2_INSTANCE_ID }}" \
+              --query 'Status' --output text 2>/dev/null || echo "Pending")
+            echo "[SSM poll $i] Status=$STATUS"
+            if [ "$STATUS" != "Pending" ] && [ "$STATUS" != "InProgress" ] && [ "$STATUS" != "Delayed" ]; then
+              break
+            fi
+            sleep 6
+          done
 
           aws ssm get-command-invocation \
             --command-id "$CMD_ID" \
             --instance-id "${{ vars.SANDBOX_EC2_INSTANCE_ID }}" \
-            --query '{Status:Status,StdOut:StandardOutputContent,StdErr:StandardErrorContent}'
+            --query '{Status:Status,ResponseCode:ResponseCode,StdOut:StandardOutputContent,StdErr:StandardErrorContent}'
+
+          if [ "$STATUS" != "Success" ]; then
+            echo "ERROR: SSM deployment command ended with status: $STATUS"
+            exit 1
+          fi

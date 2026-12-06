@@ -66,7 +66,9 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub 'repo:${GithubOrg}/${BackendRepoName}:environment:${GitHubEnvironment}'
+                token.actions.githubusercontent.com:sub:
+                  - !Sub 'repo:${GithubOrg}/${BackendRepoName}:environment:${GitHubEnvironment}'
+                  - !Sub 'repo:${GithubOrg}@94967024/${BackendRepoName}@1469952500:environment:${GitHubEnvironment}'
       Policies:
         - PolicyName: CodePilotSandboxAppDeployment
           PolicyDocument:
@@ -182,7 +184,9 @@ Resources:
                   - ssm:GetParameter
                   - ssm:GetParameters
                   - ssm:GetParametersByPath
-                Resource: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/codepilot-ai/sandbox/*'
+                Resource:
+                  - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/codepilot-ai/sandbox'
+                  - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/codepilot-ai/sandbox/*'
               - Sid: DecryptStandardSsmSecureStrings
                 Effect: Allow
                 Action:

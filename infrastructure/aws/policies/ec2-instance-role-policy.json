@@ -5,7 +5,10 @@
       "Sid": "ReadCodePilotSandboxParameters",
       "Effect": "Allow",
       "Action": ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath"],
-      "Resource": "arn:aws:ssm:<AWS_REGION>:<AWS_ACCOUNT_ID>:parameter/codepilot-ai/sandbox/*"
+      "Resource": [
+        "arn:aws:ssm:<AWS_REGION>:<AWS_ACCOUNT_ID>:parameter/codepilot-ai/sandbox",
+        "arn:aws:ssm:<AWS_REGION>:<AWS_ACCOUNT_ID>:parameter/codepilot-ai/sandbox/*"
+      ]
     },
     {
       "Sid": "DecryptStandardSsmSecureStrings",

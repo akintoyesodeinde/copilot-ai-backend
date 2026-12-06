@@ -11,7 +11,10 @@
       "Condition": {
         "StringEquals": {
           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-          "token.actions.githubusercontent.com:sub": "repo:akintoyesodeinde/copilot-ai-backend:environment:sandbox"
+          "token.actions.githubusercontent.com:sub": [
+            "repo:akintoyesodeinde/copilot-ai-backend:environment:sandbox",
+            "repo:akintoyesodeinde@94967024/copilot-ai-backend@1469952500:environment:sandbox"
+          ]
         }
       }
     }
